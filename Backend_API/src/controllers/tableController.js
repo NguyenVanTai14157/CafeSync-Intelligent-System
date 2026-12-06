@@ -1,5 +1,25 @@
 const Table = require('../models/Table');
 const { createTableQrToken, isValidTableNumber } = require('../utils/tableQr');
+const { verifyTableQrToken } = require('../utils/tableQr');
+const { changeTable, publicTable } = require('../services/tableOccupancy');
+const { scanWithSession, createSessionToken } = require('../services/tableSession');
+
+exports.createCustomerSession = (req, res) => {
+  try { res.json({ sessionToken: createSessionToken() }); }
+  catch { res.status(500).json({ message: 'Chưa tạo được phiên bàn. Vui lòng thử lại.' }); }
+};
+
+exports.scanTable = async (req, res) => {
+  try {
+    const verified = verifyTableQrToken(req.body.tableToken);
+    if (!verified.valid || verified.tableNumber !== Number(req.body.tableNumber)) {
+      return res.status(400).json({ message: 'Mã QR bàn không hợp lệ.' });
+    }
+    res.json(await scanWithSession(req.app.get('io'), verified.tableNumber, req.body.sessionToken));
+  } catch (error) {
+    res.status(error.code === 'TABLE_SESSION_EXPIRED' ? 410 : 409).json({ message: error.message, code: error.code });
+  }
+};
 
 // Lấy danh sách tất cả các bàn
 exports.getAllTables = async (req, res) => {
@@ -15,7 +35,7 @@ exports.getAllTables = async (req, res) => {
         // Không ngắt getAllTables nếu cấu hình token thiếu
       }
       return {
-        ...t,
+        ...publicTable(t),
         tableToken
       };
     });
@@ -88,14 +108,16 @@ exports.updateTableStatus = async (req, res) => {
       query.tableNumber = parseInt(id, 10);
     }
     
-    const updatedTable = await Table.findOneAndUpdate(
-      query,
-      { status },
-      { new: true }
-    );
-    if (!updatedTable) {
+    if (!['Trống', 'Đang phục vụ', 'Đã đặt trước'].includes(status)) {
+      return res.status(400).json({ message: 'Trạng thái bàn không hợp lệ.' });
+    }
+    const table = await Table.findOne(query).lean();
+    if (!table) {
       return res.status(404).json({ message: 'Không tìm thấy bàn' });
     }
+    const updatedTable = await changeTable(req.app.get('io'), table, {
+      status, occupiedUntil: null, customerSessions: [], legacyOccupiedUntil: null
+    });
     res.status(200).json(updatedTable);
   } catch (err) {
     res.status(400).json({ message: err.message });

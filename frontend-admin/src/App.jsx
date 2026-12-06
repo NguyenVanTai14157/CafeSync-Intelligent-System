@@ -1,4 +1,4 @@
-import { ConfigProvider, theme } from "antd";
+import { App as AntdApp, ConfigProvider, theme } from "antd";
 import LoginPage from "./pages/LoginPage";
 import RequireAuth from "./components/RequireAuth";
 import RequireAdmin from "./components/RequireAdmin";
@@ -26,6 +26,10 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+const refreshQueries = () => queryClient.invalidateQueries();
+window.addEventListener('serverDataChanged', refreshQueries);
+if (import.meta.hot) import.meta.hot.dispose(() => window.removeEventListener('serverDataChanged', refreshQueries));
 
 function App() {
   return (
@@ -62,6 +66,7 @@ function App() {
         }
       }}
     >
+      <AntdApp>
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
@@ -91,6 +96,7 @@ function App() {
           />
         </Routes>
       </BrowserRouter>
+      </AntdApp>
     </ConfigProvider>
     </QueryClientProvider>
   );

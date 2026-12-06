@@ -1,11 +1,12 @@
 import React, { useState } from "react";
-import { Form, Input, Button, Card, Typography, message } from "antd";
+import { App, Form, Input, Button, Card, Typography } from "antd";
 import axios from "axios";
 import API_URL from "../config";
 
 const { Title } = Typography;
 
 const ProfilePage = () => {
+  const { message } = App.useApp();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const userStr = localStorage.getItem("user");

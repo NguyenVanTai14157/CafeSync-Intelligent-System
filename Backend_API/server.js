@@ -67,6 +67,45 @@ io.on('connection', (socket) => {
 
 // Lưu iO vào app để truy cập từ route/controller
 app.set('io', io);
+const liveClients = new Set();
+const notifyClients = (resource) => {
+    for (const client of liveClients) client.write('data: ' + JSON.stringify({ resource }) + '\n\n');
+};
+app.get('/api/events', (req, res) => {
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.flushHeaders();
+    res.write('data: {"resource":"reconnect"}\n\n');
+    liveClients.add(res);
+    const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 20000);
+    req.on('close', () => { clearInterval(heartbeat); liveClients.delete(res); });
+});
+const { expireTables } = require('./src/services/tableOccupancy');
+let expiringTables = false;
+setInterval(async () => {
+    if (expiringTables || require('mongoose').connection.readyState !== 1) return;
+    expiringTables = true;
+    try { if (await expireTables(io)) notifyClients('tables'); }
+    catch { console.error('Không cập nhật được bàn hết hạn. Sẽ thử lại.'); }
+    finally { expiringTables = false; }
+}, 30000).unref();
+
+// Notify clients after successful writes without transmitting document contents.
+app.use('/api', (req, res, next) => {
+    const resource = req.path.startsWith('/auth/register') ? 'users' : req.path.split('/')[1];
+    const paymentCheck = req.path.endsWith('/pos-payment-status');
+    const cancellingOrder = req.method === 'GET' && req.path.startsWith('/orders/cancel/');
+    res.on('finish', () => {
+        const successfulWrite = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && res.statusCode < 300;
+        if (successfulWrite || (cancellingOrder && res.statusCode < 400)) {
+            if (paymentCheck && !req.paymentReleased) return;
+            if (['products', 'categories', 'toppings', 'tables', 'users', 'orders'].includes(resource)) {
+                io.emit('data_changed', { resource });
+                notifyClients(resource);
+            }
+        }
+    });
+    next();
+});
 
 // 6. ĐIỀU HƯỚNG ROUTES
 // ---------------------------------------------------------

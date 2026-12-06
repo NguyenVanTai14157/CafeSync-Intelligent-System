@@ -59,18 +59,8 @@ describe('Frontend Table Context and Route Guard Contract Tests (Section 15)', (
         return { processed: true, status: 'INVALID_TABLE_NUMBER' };
       }
       const parsedTable = Number(tableParam);
-      const current = getTableContext(storage);
 
       if (tokenParam && tokenParam.trim()) {
-        if (current.hasValidContext && current.tableNumber !== parsedTable) {
-          // Do not overwrite existing table
-          return {
-            processed: true,
-            status: 'PREVENTED_SWITCH',
-            tableNumber: current.tableNumber,
-            tableToken: current.tableToken
-          };
-        }
         setTableContext(parsedTable, tokenParam.trim(), storage);
         return {
           processed: true,
@@ -155,14 +145,14 @@ describe('Frontend Table Context and Route Guard Contract Tests (Section 15)', (
     assert.equal(url.searchParams.get('utm_source'), 'qr');
   });
 
-  // 3. URL mới table=2 không ghi đè context hiện tại là Bàn 1.
-  test('3. URL mới table=2 không ghi đè context hiện tại là Bàn 1', () => {
+  // 3. Mô phỏng mã QR đã được xác minh và khách đã đồng ý chuyển bàn.
+  test('3. QR mới đã xác minh và xác nhận thay thế bàn cũ', () => {
     setTableContext(1, 'valid-token-table-1');
     const res = processUrlTableParams('?table=2&tableToken=other-token');
-    assert.equal(res.status, 'PREVENTED_SWITCH');
+    assert.equal(res.status, 'CONTEXT_SAVED');
     const ctx = getTableContext();
-    assert.equal(ctx.tableNumber, 1);
-    assert.equal(ctx.tableToken, 'valid-token-table-1');
+    assert.equal(ctx.tableNumber, 2);
+    assert.equal(ctx.tableToken, 'other-token');
   });
 
   // 4. Table ngoài khoảng 1–51 bị từ chối.

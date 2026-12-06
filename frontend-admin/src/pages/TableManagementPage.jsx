@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import { useDataRevision } from '../utils/liveData';
+import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { QRCodeSVG } from 'qrcode.react';
 import API_URL from '../config';
 import { io } from "socket.io-client";
-import { notification, Modal, Form, InputNumber, Button, message, Space } from "antd";
+import { App, Modal, Form, InputNumber, Button, Space } from "antd";
 import { 
   PlusOutlined,
   PrinterOutlined,
@@ -14,8 +15,6 @@ import {
   ClockCircleFilled,
   CalendarFilled,
 } from '@ant-design/icons';
-
-const socket = io(API_URL);
 
 const STATUS_CONFIG = {
   'Trống': {
@@ -38,17 +37,19 @@ const STATUS_CONFIG = {
   },
 };
 
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
 const TableManagementPage = () => {
+  const revision = useDataRevision('tables');
+  const { message, notification } = App.useApp();
   const [tables, setTables] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [form] = Form.useForm();
-
-  const getAuthHeaders = () => {
-    const token = localStorage.getItem('token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  };
 
   const handleAddTable = async () => {
     try {
@@ -65,9 +66,9 @@ const TableManagementPage = () => {
     }
   };
 
-  const clientBaseUrl = 'https://cafe-sync-intelligent-system.vercel.app';
+  const clientBaseUrl = window.location.hostname === 'localhost' ? 'http://localhost:3001' : 'https://cafe-sync-intelligent-system.vercel.app';
 
-  const fetchTables = async () => {
+  const fetchTables = useCallback(async () => {
     try {
       setLoading(true);
       const res = await axios.get(`${API_URL}/api/tables`, { headers: getAuthHeaders() });
@@ -77,7 +78,7 @@ const TableManagementPage = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [message]);
 
   const updateStatus = async (tableNumber, newStatus) => {
     try {
@@ -92,6 +93,7 @@ const TableManagementPage = () => {
 
   useEffect(() => { 
     fetchTables(); 
+    const socket = io(API_URL);
 
     // Lắng nghe sự kiện cập nhật bàn từ server (Socket.io)
     socket.on("table_updated", (updatedTable) => {
@@ -99,21 +101,19 @@ const TableManagementPage = () => {
       
       // Hiển thị thông báo nhỏ để Admin biết
       notification.info({
-        message: 'Cập nhật trạng thái bàn',
+        title: 'Cập nhật trạng thái bàn',
         description: `Bàn số ${updatedTable.tableNumber} đã chuyển sang trạng thái: ${updatedTable.status}`,
         placement: 'bottomRight',
         duration: 3
       });
 
       setTables(prev => 
-        prev.map(t => String(t.tableNumber) === String(updatedTable.tableNumber) ? updatedTable : t)
+        prev.map(t => String(t.tableNumber) === String(updatedTable.tableNumber) ? { ...t, ...updatedTable } : t)
       );
     });
 
-    return () => {
-      socket.off("table_updated");
-    };
-  }, []);
+    return () => socket.disconnect();
+  }, [notification, revision, fetchTables]);
 
   const handlePrint = () => {
     const grid = document.getElementById('qr-print-root');
@@ -373,7 +373,7 @@ const TableManagementPage = () => {
         okText="Thêm bàn"
         cancelText="Hủy"
         centered
-        overlayClassName="modern-modal"
+        rootClassName="modern-modal"
       >
         <Form form={form} layout="vertical" style={{ marginTop: 20 }}>
           <Form.Item

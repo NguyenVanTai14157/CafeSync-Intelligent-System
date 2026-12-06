@@ -1,3 +1,4 @@
+import { useDataRevision } from '../utils/liveData';
 import { useEffect, useState } from "react";
 import { Card, Row, Col, Statistic, Typography, Spin } from "antd";
 import axios from "axios";
@@ -24,6 +25,7 @@ ChartJS.register(CategoryScale, LinearScale, BarElement, ChartTitle, Tooltip, Le
 const { Title } = Typography;
 
 const RevenueReportPage = () => {
+  const revision = useDataRevision('orders');
   const [loading, setLoading] = useState(true);
   const [totalRevenue, setTotalRevenue] = useState(0);
   const [todayRevenue, setTodayRevenue] = useState(0);
@@ -45,7 +47,7 @@ const RevenueReportPage = () => {
         setChartData(chart.data);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [revision]);
 
   const barData = {
     labels: chartData.map((d) => d.date),
@@ -72,7 +74,7 @@ const RevenueReportPage = () => {
                   title="Tổng doanh thu"
                   value={totalRevenue}
                   prefix={<DollarOutlined />}
-                  valueStyle={{ color: "#16a34a" }}
+                  styles={{ content: { color: "#16a34a" } }}
                   formatter={v => v.toLocaleString("vi-VN") + " VND"}
                 />
               </Card>
@@ -83,7 +85,7 @@ const RevenueReportPage = () => {
                   title="Doanh thu hôm nay"
                   value={todayRevenue}
                   prefix={<CalendarOutlined />}
-                  valueStyle={{ color: "#f59e42" }}
+                  styles={{ content: { color: "#f59e42" } }}
                   formatter={v => v.toLocaleString("vi-VN") + " VND"}
                 />
               </Card>
@@ -94,7 +96,7 @@ const RevenueReportPage = () => {
                   title="Doanh thu tháng này"
                   value={monthRevenue}
                   prefix={<LineChartOutlined />}
-                  valueStyle={{ color: "#1677ff" }}
+                  styles={{ content: { color: "#1677ff" } }}
                   formatter={v => v.toLocaleString("vi-VN") + " VND"}
                 />
               </Card>

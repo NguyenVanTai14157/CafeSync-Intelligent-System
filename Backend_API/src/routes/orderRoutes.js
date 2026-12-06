@@ -12,6 +12,8 @@ const {
     cancelOrder,
     receiveWebhook, // <--- PHẢI CÓ hàm này để xử lý tín hiệu "Đã thanh toán"
     paymentSuccess,
+    posPaymentStatus,
+    cancelPosPayment,
     confirmCashPayment
 } = require("../controllers/orderController");
 
@@ -24,6 +26,8 @@ router.post("/webhook", receiveWebhook);
 
 // 2.5 Endpoint dự phòng cho localhost (bắt ReturnURL)
 router.post("/payment-success", paymentSuccess);
+router.post("/:id/pos-payment-status", posPaymentStatus);
+router.post("/:id/cancel-pos-payment", cancelPosPayment);
 
 // 3. Lấy danh sách & Lịch sử
 router.get("/", getOrders);

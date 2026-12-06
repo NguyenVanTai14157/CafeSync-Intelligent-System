@@ -1,3 +1,4 @@
+import { useDataRevision } from '../utils/liveData';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -11,6 +12,7 @@ import PriceDisplay from '../components/PriceDisplay';
 import { clearCustomerAuth } from '../utils/authGuard';
 
 const OrderHistory = () => {
+  const revision = useDataRevision('orders');
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
     const [cartCount, setCartCount] = useState(0);
@@ -44,7 +46,7 @@ const OrderHistory = () => {
             }
         };
         fetchHistory();
-    }, [userEmail, userToken, navigate]);
+    }, [userEmail, userToken, navigate, revision]);
 
     if (loading) return (
         <div className="d-flex justify-content-center align-items-center min-vh-100" style={{ background: 'var(--cafe-cream)' }}>

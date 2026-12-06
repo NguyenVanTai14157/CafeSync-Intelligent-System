@@ -1,3 +1,6 @@
+import axios from 'axios';
+import API_URL from '../config';
+import { useDataRevision } from '../utils/liveData';
 import React, { useState, useEffect } from 'react';
 import '../assets/css/style.css';
 import { showToast, showConfirm } from '../utils/toast';
@@ -8,6 +11,7 @@ import BottomNav from '../components/BottomNav';
 import { addQuickItem } from '../utils/cartPricing';
 
 const Favorites = () => {
+    const revision = useDataRevision('catalog');
     const [favorites, setFavorites] = useState([]);
     const [userName] = useState(localStorage.getItem('userName') || '');
     const [cartCount, setCartCount] = useState(0);
@@ -31,6 +35,16 @@ const Favorites = () => {
         window.addEventListener('cartUpdated', updateCartCount);
         return () => window.removeEventListener('cartUpdated', updateCartCount);
     }, []);
+
+    useEffect(() => {
+        let active = true;
+        axios.get(API_URL + '/api/products').then(({ data }) => {
+            if (!active) return;
+            const saved = JSON.parse(localStorage.getItem('favorites')) || [];
+            setFavorites(saved.map(item => ({ ...item, ...data.find(product => product._id === item._id) })));
+        }).catch(() => showToast('Không cập nhật được món yêu thích.', 'error'));
+        return () => { active = false; };
+    }, [revision]);
 
     const removeFromFavorites = async (id, productName) => {
         const result = await showConfirm(

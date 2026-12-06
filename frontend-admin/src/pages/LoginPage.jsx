@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Form, Input, Button, Card, Typography, message } from "antd";
+import { App, Form, Input, Button, Card, Typography } from "antd";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import API_URL from "../config";
@@ -7,6 +7,7 @@ import API_URL from "../config";
 const { Title } = Typography;
 
 const LoginPage = () => {
+  const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -40,7 +41,9 @@ const LoginPage = () => {
       navigate("/");
     } catch (err) {
       message.error(
-        err?.response?.data?.message || "Sai tài khoản hoặc mật khẩu!"
+        err.response
+          ? err.response.data?.message || "Đăng nhập thất bại. Vui lòng thử lại."
+          : "Không kết nối được máy chủ. Vui lòng thử lại sau."
       );
     } finally {
       setLoading(false);

@@ -16,7 +16,7 @@ import ResetPassword from './pages/ResetPassword.jsx';
 import Chatbot from './components/ChatBot.jsx';
 import CustomerRouteGuard from './components/CustomerRouteGuard.jsx';
 import { purgeIfStaffSession } from './utils/authGuard';
-import { processUrlTableParams, getTableContext } from './utils/tableContext';
+import { getTableContext } from './utils/tableContext';
 
 function App() {
   const [cartCount, setCartCount] = useState(0);
@@ -36,7 +36,7 @@ function App() {
     purgeIfStaffSession();
 
     // Xử lý thông tin số bàn và token từ URL (nếu có) và xóa khỏi query
-    processUrlTableParams();
+
     const ctx = getTableContext();
     setTableNumber(ctx.hasValidContext ? ctx.tableNumber : null);
 

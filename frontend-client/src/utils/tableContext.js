@@ -1,3 +1,7 @@
+import axios from 'axios';
+import API_URL from '../config';
+import { showConfirm } from './toast';
+
 export const MIN_TABLE = 1;
 export const MAX_TABLE = 51;
 
@@ -70,92 +74,57 @@ export function clearTableContext() {
   }
 }
 
-/**
- * Xử lý tham số bàn từ URL:
- * 1. Đọc ?table=... và &tableToken=...
- * 2. Xác thực cấu trúc cơ bản
- * 3. Nếu đã có bàn trong context, không cho phép đổi sang bàn khác qua URL
- * 4. Xóa query table và tableToken khỏi thanh địa chỉ để tránh lộ token
- * @param {string} [searchString]
- * @returns {{ processed: boolean, tableNumber: number|null, tableToken: string|null, status: string, message?: string }}
- */
+let processingScan = null;
+
+async function createTableSession() {
+  const { data } = await axios.post(API_URL + '/api/tables/session');
+  localStorage.setItem('tableSessionToken', data.sessionToken);
+  return data.sessionToken;
+}
+
 export function processUrlTableParams(searchString) {
-  if (typeof window === 'undefined') {
-    return { processed: false, tableNumber: null, tableToken: null, status: 'NOOP' };
-  }
-
-  const search = typeof searchString === 'string' ? searchString : window.location.search;
-  if (!search) {
-    const current = getTableContext();
-    return { processed: false, tableNumber: current.tableNumber, tableToken: current.tableToken, status: 'NO_QUERY' };
-  }
-
+  const search = searchString ?? window.location.search;
   const params = new URLSearchParams(search);
-  const tableParam = params.get('table');
-  const tokenParam = params.get('tableToken');
+  if (!params.has('table')) return Promise.resolve({ processed: false, status: 'NO_QUERY' });
+  if (processingScan) return processingScan;
+  const accept = () => acceptScannedTable(params);
+  const scan = typeof navigator !== 'undefined' && navigator.locks
+    ? navigator.locks.request('cafesync-table-scan', accept) : accept();
+  processingScan = scan.finally(() => { processingScan = null; });
+  return processingScan;
+}
 
-  let result = { processed: false, tableNumber: null, tableToken: null, status: 'NO_TABLE_PARAM' };
-
-  if (tableParam !== null && tableParam !== undefined) {
-    if (!isValidTableNumber(tableParam)) {
-      result = {
-        processed: true,
-        tableNumber: null,
-        tableToken: null,
-        status: 'INVALID_TABLE_NUMBER',
-        message: `Số bàn không hợp lệ (${tableParam}). Bàn hợp lệ từ ${MIN_TABLE} đến ${MAX_TABLE}.`
-      };
-    } else {
-      const parsedTable = Number(tableParam);
-      const current = getTableContext();
-
-      if (tokenParam && tokenParam.trim()) {
-        // Có cả table và tableToken
-        if (current.hasValidContext && current.tableNumber !== parsedTable) {
-          // Đã có context bàn khác: không tự ý đổi bàn bằng URL
-          result = {
-            processed: true,
-            tableNumber: current.tableNumber,
-            tableToken: current.tableToken,
-            status: 'PREVENTED_SWITCH',
-            message: `Bạn đang phục vụ tại Bàn ${current.tableNumber}. Không thể tự động chuyển sang Bàn ${parsedTable}.`
-          };
-        } else {
-          // Lưu context mới hoặc cập nhật token bàn hiện tại
-          setTableContext(parsedTable, tokenParam.trim());
-          result = {
-            processed: true,
-            tableNumber: parsedTable,
-            tableToken: tokenParam.trim(),
-            status: 'CONTEXT_SAVED',
-            message: `Đã kết nối thành công Bàn ${parsedTable}.`
-          };
-        }
-      } else {
-        // Có table nhưng KHÔNG có tableToken: Không dùng context này để đặt món tại bàn
-        result = {
-          processed: true,
-          tableNumber: null,
-          tableToken: null,
-          status: 'MISSING_TOKEN',
-          message: 'Mã QR bàn không có token hợp lệ. Vui lòng quét lại mã QR tại bàn.'
-        };
-      }
-    }
-
-    // Xóa params khỏi URL để bảo mật và giữ URL sạch
-    try {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('table') || url.searchParams.has('tableToken')) {
-        url.searchParams.delete('table');
-        url.searchParams.delete('tableToken');
-        const cleanUrl = url.pathname + (url.searchParams.toString() ? '?' + url.searchParams.toString() : '') + url.hash;
-        window.history.replaceState({}, document.title, cleanUrl);
-      }
-    } catch {
-      // Ignored in non-browser environments
-    }
+async function acceptScannedTable(params) {
+  const tableNumber = Number(params.get('table'));
+  const tableToken = params.get('tableToken')?.trim();
+  // Remove credentials from the address before awaiting user input.
+  const url = new URL(window.location.href);
+  url.searchParams.delete('table');
+  url.searchParams.delete('tableToken');
+  window.history.replaceState(window.history.state, document.title, url.pathname + url.search + url.hash);
+  if (!isValidTableNumber(params.get('table')) || !tableToken) {
+    return { processed: true, status: 'INVALID_TABLE_NUMBER', message: 'Mã QR bàn không hợp lệ. Vui lòng quét lại.' };
   }
-
-  return result;
+  const current = getTableContext();
+  if (current.hasValidContext && current.tableNumber !== tableNumber) {
+    const result = await showConfirm('Chuyển bàn?', 'Chuyển từ bàn ' + current.tableNumber + ' sang bàn ' + tableNumber + '?');
+    if (!result.isConfirmed) return { processed: true, status: 'CANCELLED' };
+  }
+  try {
+    let sessionToken = localStorage.getItem('tableSessionToken');
+    if (!sessionToken) sessionToken = await createTableSession();
+    let response;
+    try {
+      response = await axios.post(API_URL + '/api/tables/scan', { tableNumber, tableToken, sessionToken });
+    } catch (error) {
+      if (error.response?.data?.code !== 'TABLE_SESSION_EXPIRED') throw error;
+      sessionToken = await createTableSession();
+      response = await axios.post(API_URL + '/api/tables/scan', { tableNumber, tableToken, sessionToken });
+    }
+    localStorage.setItem('tableSessionToken', response.data.sessionToken);
+    setTableContext(tableNumber, tableToken);
+    return { processed: true, status: 'CONTEXT_SAVED', tableNumber, message: 'Đã kết nối bàn ' + tableNumber };
+  } catch (error) {
+    return { processed: true, status: 'INVALID_TABLE_NUMBER', message: error.response?.data?.message || 'Không xác minh được bàn. Vui lòng thử lại.' };
+  }
 }

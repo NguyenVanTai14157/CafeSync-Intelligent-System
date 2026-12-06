@@ -1,5 +1,7 @@
+import { useDataRevision } from '../utils/liveData';
 import { useEffect, useState } from "react";
 import {
+  App,
   Row,
   Col,
   Card,
@@ -9,7 +11,6 @@ import {
   Button,
   Modal,
   Input,
-  message,
   Dropdown,
 } from "antd";
 import {
@@ -31,6 +32,8 @@ import API_URL from "../config";
 const { Title, Text } = Typography;
 
 const CategoryPage = () => {
+  const revision = useDataRevision('catalog');
+  const { message } = App.useApp();
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -63,7 +66,7 @@ const CategoryPage = () => {
 
   useEffect(() => {
     fetchCategories();
-  }, []);
+  }, [revision]);
 
   // ===== CRUD =====
   const handleSubmit = async () => {
@@ -256,7 +259,7 @@ const CategoryPage = () => {
         }}
         onOk={handleSubmit}
         okButtonProps={{ style: { background: '#faad14', borderColor: '#faad14' } }}
-        destroyOnClose
+        destroyOnHidden
       >
         <div style={{ padding: "12px 0" }}>
           <Text strong style={{ display: 'block', marginBottom: 8 }}>Tên danh mục</Text>

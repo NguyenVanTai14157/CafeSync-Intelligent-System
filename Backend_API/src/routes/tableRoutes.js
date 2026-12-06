@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const tableController = require('../controllers/tableController');
 const { requireStaff } = require('../middleware/auth.middleware');
+router.post('/scan', tableController.scanTable);
+router.post('/session', tableController.createCustomerSession);
 
 // Toàn bộ API quản lý bàn chỉ dành cho tài khoản nhân viên / quản trị (Staff / Admin)
 router.use(requireStaff);

@@ -1,5 +1,7 @@
 import axios from "axios";
 
+import { installCache } from '../utils/liveData';
+
 import API_URL from "../config";
 
 const axiosClient = axios.create({
@@ -16,5 +18,7 @@ axiosClient.interceptors.request.use((config) => {
   }
   return config;
 });
+
+installCache(axiosClient);
 
 export default axiosClient;

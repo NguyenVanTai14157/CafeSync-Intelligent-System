@@ -1,5 +1,6 @@
+import { useDataRevision } from '../utils/liveData';
 import { useEffect, useState } from "react";
-import { Table, Typography, Spin, Button, Modal, Form, Input, Select, Popconfirm, message, Tag } from "antd";
+import { App, Table, Typography, Spin, Button, Modal, Form, Input, Select, Popconfirm, Tag } from "antd";
 import { EditOutlined, DeleteOutlined, UserOutlined, PlusOutlined } from "@ant-design/icons";
 import axios from "axios";
 import API_URL from "../config";
@@ -20,6 +21,8 @@ const removeAccents = (str) => {
 };
 
 const UserManagementPage = () => {
+  const revision = useDataRevision('users');
+  const { message } = App.useApp();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -38,7 +41,7 @@ const UserManagementPage = () => {
 
   useEffect(() => {
     fetchUsers();
-  }, []);
+  }, [revision]);
 
   // Open modal for add/edit
   const openModal = (user = null) => {
@@ -209,7 +212,7 @@ const UserManagementPage = () => {
           pagination={{ 
             pageSize: 8,
             showTotal: (total) => `Tổng cộng ${total} người dùng`,
-            position: ["bottomRight"] 
+            placement: ["bottomRight"]
           }}
         />
       )}
@@ -265,11 +268,11 @@ const UserManagementPage = () => {
             name="role"
             rules={[{ required: true, message: "Bắt buộc chọn vai trò" }]}
           >
-            <Select>
-              <Select.Option value="manager">Quản lý</Select.Option>
-              <Select.Option value="nhanvien">Nhân viên</Select.Option>
-              <Select.Option value="customer">Khách hàng</Select.Option>
-            </Select>
+            <Select options={[
+              { value: "manager", label: "Quản lý" },
+              { value: "nhanvien", label: "Nhân viên" },
+              { value: "customer", label: "Khách hàng" },
+            ]} />
           </Form.Item>
         </Form>
       </Modal>

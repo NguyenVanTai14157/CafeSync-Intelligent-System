@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Table, Typography, Tag, Button, message, Input, Tabs, Badge, Modal } from "antd";
+import { App, Table, Typography, Tag, Button, Input, Tabs, Badge } from "antd";
 import { io } from "socket.io-client";
 import axios from "axios";
 import API_URL from "../config";
@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 const { Title, Text } = Typography;
 
 const OrderManagementPage = () => {
+  const { message } = App.useApp();
   const [activeTab, setActiveTab] = useState("active");
   const [busy, setBusy] = useState({});
   const [searchText, setSearchText] = useState("");
@@ -26,6 +27,7 @@ const OrderManagementPage = () => {
   useEffect(() => {
     const socket = io(API_URL);
     const merge = (order) => {
+      if (order.paymentStatus !== 'paid') return;
       rqClient.setQueryData(['orders'], (old = []) => [order, ...old.filter(o => o._id !== order._id)].sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt)));
       rqClient.invalidateQueries({ queryKey: ['dashboard'] });
     };
@@ -34,9 +36,9 @@ const OrderManagementPage = () => {
     return () => socket.disconnect();
   }, [rqClient]);
   const matchesTab = (order, tab) => {
+    if (order.paymentStatus !== 'paid') return false;
     if (tab === 'all') return true;
     if (tab === 'history') return order.status === 'Hoàn thành' || order.status === 'Đã xong';
-    if (order.paymentStatus !== 'paid') return false;
     if (tab === 'waiting') return order.status === 'Chờ pha chế';
     if (tab === 'making') return order.status === 'Đang pha chế';
     return ['Chờ pha chế', 'Đang pha chế'].includes(order.status);
@@ -57,18 +59,7 @@ const OrderManagementPage = () => {
       rqClient.invalidateQueries({ queryKey: ['orders'] });
     } finally { setBusy(old => ({ ...old, [order._id]: false })); }
   };
-  const confirmCash = (order) => Modal.confirm({
-    icon: null,
-    title: 'Đã thu đủ tiền mặt từ khách?',
-    content: `Đơn ${order.orderID} sẽ được gửi xuống quầy pha chế.`,
-    okText: 'Đã thu tiền', cancelText: 'Chưa thu',
-    onOk: async () => {
-      try {
-        await axios.post(`${API_URL}/api/orders/${order._id}/confirm-cash`, {}, { headers: { Authorization: 'Bearer ' + localStorage.getItem('token') } });
-        await rqClient.invalidateQueries({ queryKey: ['orders'] });
-      } catch (error) { message.error(error.response?.data?.message || 'Xác nhận thất bại'); throw error; }
-    }
-  });
+
 
   const columns = [
     { 
@@ -150,7 +141,6 @@ const OrderManagementPage = () => {
       render: (status) => {
         const config = {
           "Chờ pha chế": { color: "orange", label: "Chờ pha chế" },
-          "Chờ thanh toán": { color: "gold", label: "Chờ thanh toán" },
           "Đang pha chế": { color: "blue", label: "Đang pha chế" },
           "Hoàn thành": { color: "cyan", label: "Hoàn thành" },
           "Đã thanh toán": { color: "green", label: "Đã thanh toán" },
@@ -165,9 +155,7 @@ const OrderManagementPage = () => {
       width: 180,
       render: (_, order) => order.paymentStatus === 'paid' && ['Chờ pha chế','Đang pha chế'].includes(order.status)
         ? <Button type="primary" loading={busy[order._id]} onClick={() => advance(order)}>{order.status === 'Chờ pha chế' ? 'Bắt đầu làm' : 'Hoàn thành'}</Button>
-        : activeTab === 'all' && order.paymentMethod === 'Tiền mặt' && order.paymentStatus !== 'paid' && ['Chờ thanh toán','Chờ xác nhận'].includes(order.status)
-          ? <Button onClick={() => confirmCash(order)}>Xác nhận thu tiền</Button>
-          : <Text type="secondary">{order.status === 'Hoàn thành' ? 'Đã hoàn thành' : 'Không có thao tác'}</Text>,
+        : <Text type="secondary">{order.status === 'Hoàn thành' ? 'Đã hoàn thành' : 'Không có thao tác'}</Text>,
     },
   ];
 
@@ -200,7 +188,7 @@ const OrderManagementPage = () => {
         pagination={{ 
           pageSize: 10,
           showTotal: (total) => `Tổng cộng ${total} đơn hàng`,
-          position: ["bottomRight"]
+          placement: ["bottomRight"]
         }}
         className="modern-table"
       />

@@ -1,3 +1,4 @@
+import { useDataRevision } from '../utils/liveData';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
@@ -9,6 +10,7 @@ import PriceDisplay from '../components/PriceDisplay';
 import QuantityStepper from '../components/QuantityStepper';
 
 const Detail = () => {
+  const revision = useDataRevision('catalog');
     const { id } = useParams();
     const navigate = useNavigate();
     const location = useLocation();
@@ -65,7 +67,7 @@ const Detail = () => {
             })
             .catch(err => console.error(err));
         updateCartCount();
-    }, [id]);
+    }, [id, revision]);
 
     if (!product) return <div className="loading-state"> Đang pha chế...</div>;
 

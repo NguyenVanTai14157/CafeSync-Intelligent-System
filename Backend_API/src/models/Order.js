@@ -25,6 +25,7 @@ const orderSchema = mongoose.Schema({
   paymentStatus: { type: String, enum: ['pending', 'paid'], default: 'pending' },
   paidAt: Date,
   payosOrderCode: Number,
+  source: { type: String, enum: ['pos', 'customer'], default: 'customer' },
   status: { type: String, default: 'Chờ xác nhận' },
   createdAt: { type: Date, default: Date.now }
 });

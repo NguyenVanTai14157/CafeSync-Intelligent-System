@@ -1,3 +1,4 @@
+import { useDataRevision } from '../utils/liveData';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -9,8 +10,10 @@ import PageHeader from '../components/PageHeader';
 import { clearCustomerAuth } from '../utils/authGuard';
 
 const Profile = () => {
+    const revision = useDataRevision('orders');
     const navigate = useNavigate();
-    const [orderCount, setOrderCount] = useState(0);
+    const [orderCount, setOrderCount] = useState(null);
+    const [orderCountError, setOrderCountError] = useState(false);
     const [cartCount, setCartCount] = useState(0);
 
     const userName = localStorage.getItem('userName') || 'Khách hàng';
@@ -43,6 +46,7 @@ const Profile = () => {
                 updateCartCount();
             } catch (err) {
                 console.error("Lỗi lấy thông tin:", err);
+                setOrderCountError(true);
                 if (err.response?.status === 401 || err.response?.status === 403) {
                     clearCustomerAuth();
                     navigate('/login');
@@ -53,7 +57,7 @@ const Profile = () => {
 
         window.addEventListener('cartUpdated', updateCartCount);
         return () => window.removeEventListener('cartUpdated', updateCartCount);
-    }, [navigate]);
+    }, [navigate, revision]);
 
     const handleLogout = async () => {
         const result = await showConfirm(
@@ -108,8 +112,8 @@ const Profile = () => {
 
                     <div className="d-flex justify-content-center gap-4 pt-3 border-top" style={{ borderColor: 'var(--cafe-border)' }}>
                         <div className="text-center px-2">
-                            <span className="fw-bold d-block fs-5" style={{ color: 'var(--cafe-caramel)' }}>
-                                {orderCount}
+                            <span className="fw-bold d-block fs-5" style={{ color: 'var(--cafe-caramel)' }} role="status">
+                                {orderCount ?? (orderCountError ? 'Chưa tải được' : 'Đang tải…')}
                             </span>
                             <small className="text-muted" style={{ fontSize: '0.72rem', fontWeight: 600 }}>
                                 ĐƠN HÀNG

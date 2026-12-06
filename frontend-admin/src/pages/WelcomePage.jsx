@@ -1,6 +1,6 @@
 import OperationalCharts from '../components/LiveOperationalCharts';
 import { useEffect, useState } from "react";
-import { Typography, Row, Col, Card, Statistic, Table, Tag, Empty, Spin, Button, Space, notification, Avatar } from "antd";
+import { App, Typography, Row, Col, Card, Statistic, Table, Tag, Empty, Spin, Button, Space, Avatar } from "antd";
 import { 
   DollarOutlined, 
   ShoppingCartOutlined, 
@@ -44,8 +44,6 @@ import API_URL from "../config";
 
 const { Title, Text } = Typography;
 
-const socket = io(API_URL);
-
 // ⚡ Hàm fetch dữ liệu cho Admin
 const fetchAdminData = async () => {
   const [statsRes, usersRes] = await Promise.all([
@@ -66,6 +64,7 @@ const fetchStaffData = async () => {
 };
 
 const WelcomePage = () => {
+  const { notification } = App.useApp();
   const [filteredOrders, setFilteredOrders] = useState([]);
   const [activeFilter, setActiveFilter] = useState("recent");
   const [filteredUsers, setFilteredUsers] = useState([]);
@@ -95,10 +94,11 @@ const WelcomePage = () => {
 
   // Socket real-time: khi có đơn mới, invalidate cache để refetch
   useEffect(() => {
+    const socket = io(API_URL);
     socket.on("new_order", (newOrder) => {
       rqClient.invalidateQueries({ queryKey: ["dashboard"] });
       notification.success({
-        message: "Đơn hàng mới!",
+        title: "Đơn hàng mới!",
         description: `Mã đơn: ${newOrder.orderID} vừa được tạo.`,
         placement: "bottomRight",
         icon: <ThunderboltOutlined style={{ color: '#1677ff' }} />
@@ -107,11 +107,8 @@ const WelcomePage = () => {
 
     const onUpdate = () => rqClient.invalidateQueries({ queryKey: ["dashboard"] });
     socket.on("order_updated", onUpdate);
-    return () => {
-      socket.off("order_updated", onUpdate);
-      socket.off("new_order");
-    };
-  }, []);
+    return () => socket.disconnect();
+  }, [rqClient, notification]);
 
   const stats = data?.stats || null;
   const allOrders = data?.orders || [];
@@ -197,7 +194,7 @@ const WelcomePage = () => {
     }
   };
 
-  if (loading) return <div style={{ display: 'flex', height: '60vh', alignItems: 'center', justifyContent: 'center' }}><Spin size="large" tip="Đang tải dữ liệu..." /></div>;
+  if (loading) return <div style={{ display: 'flex', height: '60vh', alignItems: 'center', justifyContent: 'center' }}><Spin size="large" description="Đang tải dữ liệu..." /></div>;
 
   const orderColumns = [
     { 
@@ -293,7 +290,7 @@ const WelcomePage = () => {
         overflow: 'hidden'
       }}>
         <div style={{ position: 'relative', zIndex: 2 }}>
-          <Space direction="vertical" size={4}>
+          <Space orientation="vertical" size={4}>
             <Title level={2} style={{ color: '#fff', margin: 0, fontSize: 32, fontWeight: 800 }}>
               Dashboard <Text style={{ color: '#38bdf8' }}>CafeSync</Text>
             </Title>

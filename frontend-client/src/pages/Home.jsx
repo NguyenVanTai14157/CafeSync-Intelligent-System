@@ -1,3 +1,4 @@
+import { useDataRevision } from '../utils/liveData';
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -25,6 +26,7 @@ const removeAccents = (str) => {
 };
 
 const Home = () => {
+  const revision = useDataRevision('catalog');
   const [products, setProducts] = useState([]);
   const [category, setCategory] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -55,20 +57,13 @@ const Home = () => {
       }
     };
     fetchRecs();
-  }, [userName]);
+  }, [userName, revision]);
 
   // Xử lý thông tin số bàn và mã QR từ URL (ví dụ: ?table=12&tableToken=...)
   useEffect(() => {
-    const result = processUrlTableParams(location.search);
-    if (result.processed) {
-      if (result.status === 'CONTEXT_SAVED') {
-        showToast(result.message || `Đã kết nối Bàn ${result.tableNumber}`);
-      } else if (result.status === 'PREVENTED_SWITCH') {
-        showToast(result.message);
-      } else if (result.status === 'MISSING_TOKEN' || result.status === 'INVALID_TABLE_NUMBER') {
-        showToast(result.message);
-      }
-    }
+    processUrlTableParams(location.search).then(result => {
+      if (result.message) showToast(result.message, result.status === 'CONTEXT_SAVED' ? 'success' : 'error');
+    });
 
     const ctx = getTableContext();
     setTableNumber(ctx.hasValidContext ? ctx.tableNumber : null);
@@ -141,7 +136,7 @@ const Home = () => {
       }
     };
     fetchData();
-  }, [category]);
+  }, [category, revision]);
 
   const toggleFavorite = (firstArg, secondArg) => {
     const e = secondArg ? firstArg : null;

@@ -5,11 +5,12 @@ const Order = require('../src/models/Order');
 const PayOS = require('@payos/node');
 const controller = require('../src/controllers/orderController');
 const { nextStatus } = require('../src/utils/orderWorkflow');
-const originals = { create: Order.create, find: Order.findOne, id: Order.findById, update: Order.findOneAndUpdate, verify: PayOS.prototype.verifyPaymentWebhookData, info: PayOS.prototype.getPaymentLinkInformation };
+const originals = { create: Order.create, find: Order.findOne, list: Order.find, id: Order.findById, update: Order.findOneAndUpdate, verify: PayOS.prototype.verifyPaymentWebhookData, info: PayOS.prototype.getPaymentLinkInformation };
 process.env.JWT_SECRET = 'test-only-secret';
 process.env.PAYOS_CLIENT_ID = 'test'; process.env.PAYOS_API_KEY = 'test'; process.env.PAYOS_CHECKSUM_KEY = 'test';
 afterEach(() => {
   Order.create = originals.create; Order.findOne = originals.find; Order.findById = originals.id; Order.findOneAndUpdate = originals.update;
+  Order.find = originals.list;
   PayOS.prototype.verifyPaymentWebhookData = originals.verify; PayOS.prototype.getPaymentLinkInformation = originals.info;
 });
 const res = () => ({ code: 200, status(n) { this.code=n; return this; }, json(body) { this.body=body; return this; } });
@@ -17,6 +18,28 @@ function request(body = {}, staff = false) {
   const events=[];
   return { body, params: { id: 'test-order' }, headers: staff ? { authorization: 'Bearer '+jwt.sign({ role: 'nhanvien' },process.env.JWT_SECRET) } : {}, app: { get: () => ({ emit: (name,data) => events.push({name,data}) }) }, events };
 }
+test('order management queries only paid orders', async () => {
+  Order.find = filter => {
+    assert.equal(filter.$or[0].paymentStatus, 'paid');
+    assert.equal(filter.$or[1].paymentStatus.$exists, false);
+    return { sort: async () => [] };
+  };
+  const response = res();
+  await controller.getOrders(request(), response);
+  assert.deepEqual(response.body, []);
+});
+
+test('POS payment checks require staff and return cancellation without releasing the order', async () => {
+  const denied = res();
+  await controller.posPaymentStatus(request(), denied);
+  assert.equal(denied.code, 401);
+  Order.findById = async () => ({ payosOrderCode: 12345, paymentStatus: 'pending' });
+  PayOS.prototype.getPaymentLinkInformation = async () => ({ status: 'CANCELLED' });
+  Order.findOneAndUpdate = async () => assert.fail('cancelled payment must not enter preparation');
+  const cancelled = res();
+  await controller.posPaymentStatus(request({}, true), cancelled);
+  assert.equal(cancelled.body.status, 'CANCELLED');
+});
 test('only paid orders can advance through the two preparation transitions', () => {
   assert.equal(nextStatus({ status:'Chờ pha chế',paymentStatus:'pending' }),null);
   assert.equal(nextStatus({ status:'Chờ pha chế',paymentStatus:'paid' }),'Đang pha chế');

@@ -66,8 +66,9 @@ const TrackOrder = () => {
             fetchStatus();
         }
 
+        window.addEventListener('serverDataChanged', fetchStatus);
         const interval = setInterval(fetchStatus, 10000);
-        return () => clearInterval(interval);
+        return () => { clearInterval(interval); window.removeEventListener('serverDataChanged', fetchStatus); };
     }, []);
 
     const getProgressWidth = (status) => {

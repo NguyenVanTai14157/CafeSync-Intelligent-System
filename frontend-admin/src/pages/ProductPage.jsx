@@ -1,5 +1,7 @@
+import { useDataRevision } from '../utils/liveData';
 import { useEffect, useState } from "react";
 import {
+  App,
   Table,
   Button,
   Modal,
@@ -7,7 +9,6 @@ import {
   Input,
   InputNumber,
   Upload,
-  message,
   Typography,
   Tag,
   Select
@@ -41,6 +42,8 @@ const removeAccents = (str) => {
 };
 
 const ProductPage = () => {
+  const revision = useDataRevision('catalog');
+  const { message, modal } = App.useApp();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form] = Form.useForm();
@@ -61,7 +64,7 @@ const ProductPage = () => {
     getCategories().then(res => setCategories(Array.isArray(res) ? res : []));
     axiosClient.get('/toppings').then(res => setToppings(res.data))
       .catch(() => message.error('Không lấy được danh sách topping'));
-  }, []);
+  }, [revision, message]);
 
   // OPEN MODAL
   const openModal = (item = null) => {
@@ -122,7 +125,7 @@ const ProductPage = () => {
 
   // DELETE
   const handleDelete = async (id) => {
-    Modal.confirm({
+    modal.confirm({
       title: "Bạn có chắc muốn xóa món này?",
       okText: "Xóa",
       okType: "danger",
@@ -249,7 +252,7 @@ const ProductPage = () => {
         pagination={{ 
           pageSize: 6,
           showTotal: (total) => `Tổng cộng ${total} món`,
-          position: ["bottomRight"] 
+          placement: ["bottomRight"]
         }}
       />
       

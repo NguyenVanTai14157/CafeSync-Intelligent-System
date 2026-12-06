@@ -1,7 +1,10 @@
+import { QRCodeSVG } from 'qrcode.react';
+import { useDataRevision } from '../utils/liveData';
 import React, { useEffect, useState } from "react";
 import axiosClient from "../services/axiosClient";
 import API_URL from "../config";
-import { 
+import {
+  App,
   Modal, 
   Form, 
   Select, 
@@ -14,7 +17,6 @@ import {
   Space, 
   Divider, 
   Empty, 
-  message,
   Checkbox,
   Tag 
 } from "antd";
@@ -28,6 +30,14 @@ import {
 } from "@ant-design/icons";
 
 const { Title, Text } = Typography;
+
+const showPaymentSuccess = (modal, amount) => modal.success({
+  title: "Thanh toán thành công",
+  icon: null,
+  content: `Đã nhận ${amount.toLocaleString('vi-VN')} đ. Đơn hàng đã gửi xuống pha chế.`,
+  okText: "Đã hiểu",
+  centered: true,
+});
 
 const removeAccents = (str) => {
   if (!str) return "";
@@ -43,6 +53,8 @@ const removeAccents = (str) => {
 };
 
 const POSPage = () => {
+  const revision = useDataRevision('catalog');
+  const { message, modal } = App.useApp();
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState(() => {
     const saved = localStorage.getItem("pos_cart");
@@ -51,6 +63,80 @@ const POSPage = () => {
   const [optionModal, setOptionModal] = useState({ open: false, product: null });
   const [optionForm] = Form.useForm();
   const [searchText, setSearchText] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState('Tiền mặt');
+  const [submitting, setSubmitting] = useState(false);
+  const [paymentError, setPaymentError] = useState('');
+  const [cancellationError, setCancellationError] = useState('');
+  const [cancellingPayment, setCancellingPayment] = useState(false);
+  const [qrPayment, setQrPayment] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('pos_payment'));
+      return saved?._id && saved.checkoutUrl && Number.isFinite(saved.amount) ? saved : null;
+    }
+    catch { return null; }
+  });
+  useEffect(() => {
+    if (qrPayment) sessionStorage.setItem('pos_payment', JSON.stringify(qrPayment));
+    else sessionStorage.removeItem('pos_payment');
+  }, [qrPayment]);
+  useEffect(() => {
+    if (!qrPayment || cancellingPayment) return;
+    let active = true;
+    let checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const { data } = await axiosClient.post('/orders/' + qrPayment._id + '/pos-payment-status');
+        if (active) setPaymentError('');
+        if (['CANCELLED', 'EXPIRED'].includes(data.status) && active) {
+          setQrPayment(null);
+          message.info('Thanh toán đã hủy hoặc hết hạn. Giỏ hàng được giữ lại.');
+          return;
+        }
+        if (data.status !== 'PAID') return;
+        if (active) {
+          setCart(current => JSON.stringify(current) === qrPayment.cart ? [] : current);
+          setQrPayment(null);
+          showPaymentSuccess(modal, qrPayment.amount);
+        }
+      } catch {
+        if (active) setPaymentError('Chưa kết nối được dịch vụ xác minh. Hệ thống đang thử lại.');
+      } finally { checking = false; }
+    };
+    check();
+    window.addEventListener('serverDataChanged', check);
+    const timer = setInterval(check, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener('serverDataChanged', check);
+    };
+  }, [qrPayment, message, cancellingPayment, modal]);
+
+  const cancelPayment = async () => {
+    if (!qrPayment || cancellingPayment) return;
+    setCancellingPayment(true);
+    setCancellationError('');
+    try {
+      const { data } = await axiosClient.post('/orders/' + qrPayment._id + '/cancel-pos-payment');
+      if (data.status === 'PAID') {
+        setCart(current => JSON.stringify(current) === qrPayment.cart ? [] : current);
+        showPaymentSuccess(modal, qrPayment.amount);
+      } else if (['CANCELLED', 'EXPIRED'].includes(data.status)) {
+        message.info('Đã hủy thanh toán. Giỏ hàng được giữ lại.');
+      } else {
+        setCancellationError('PayOS chưa xác nhận hủy. Vui lòng thử lại.');
+        return;
+      }
+      setQrPayment(null);
+    } catch (error) {
+      setCancellationError(error.response?.data?.message || 'Không kết nối được máy chủ để hủy. Vui lòng thử lại.');
+    } finally {
+      setCancellingPayment(false);
+    }
+  };
+
 
   useEffect(() => {
     localStorage.setItem("pos_cart", JSON.stringify(cart));
@@ -60,7 +146,7 @@ const POSPage = () => {
     axiosClient.get("/products")
       .then(res => setProducts(res.data))
       .catch(() => message.error("Không lấy được danh sách món!"));
-  }, []);
+  }, [revision, message]);
 
   const filteredProducts = products.filter((product) => {
     const productName = removeAccents(product.name);
@@ -100,8 +186,10 @@ const POSPage = () => {
   };
 
   const handleOrder = () => {
+    if (submitting || qrPayment) return;
+    setCancellationError('');
     if (cart.length === 0) return message.warning("Chưa chọn món!");
-    const orderID = "CFS" + Date.now().toString().slice(-8);
+    const orderID = "CFS" + (Date.now() * 1000 + Math.floor(Math.random() * 1000));
     const items = cart.map(item => ({
       id_product: item._id,
       name: item.name,
@@ -116,15 +204,21 @@ const POSPage = () => {
       items,
       totalPrice,
       location: "Tại quầy",
-      paymentMethod: "Tiền mặt",
-      source: 'pos', paymentConfirmed: true,
+      paymentMethod,
+      source: 'pos', paymentConfirmed: paymentMethod === 'Tiền mặt',
     };
-    axiosClient.post("/orders", orderData, { headers: { Authorization: 'Bearer ' + localStorage.getItem('token') } })
-      .then(() => {
-        message.success("Đặt món thành công!");
-        setCart([]);
+    setSubmitting(true);
+    return axiosClient.post("/orders", orderData)
+      .then(({ data }) => {
+        if (paymentMethod === 'Tiền mặt') {
+          message.success("Đặt món thành công!");
+          setCart([]);
+        } else {
+          setQrPayment({ ...data, cart: JSON.stringify(cart), amount: totalPrice });
+        }
       })
-      .catch(() => message.error("Đặt món thất bại!"));
+      .catch(error => message.error(error.response?.data?.message || "Đặt món thất bại!"))
+      .finally(() => setSubmitting(false));
   };
 
   const totalAmount = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -249,6 +343,10 @@ const POSPage = () => {
             </div>
 
             <div className="cart-footer">
+              <Text strong style={{ display: 'block', fontSize: 16, marginBottom: 10 }}>Phương thức thanh toán</Text>
+              <Select aria-label="Phương thức thanh toán" size="large" value={paymentMethod} onChange={setPaymentMethod}
+                disabled={submitting || Boolean(qrPayment)} style={{ width: '100%', height: 58, fontSize: 18, fontWeight: 600, marginBottom: 18 }}
+                options={[{ value: 'Tiền mặt', label: 'Tiền mặt' }, { value: 'Chuyển khoản', label: 'Chuyển khoản' }]} />
               <Divider style={{ margin: '0 0 20px 0' }} />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
                 <Text style={{ fontSize: 16, color: '#64748b' }}>Tổng cộng:</Text>
@@ -258,9 +356,9 @@ const POSPage = () => {
                 type="primary" 
                 block 
                 size="large" 
-                onClick={() => Modal.confirm({ title: "Đã thu đủ tiền từ khách?", content: "Xác nhận sẽ gửi đơn xuống quầy pha chế.", okText: "Đã thu tiền", cancelText: "Chưa thu", onOk: handleOrder })}
+                onClick={() => paymentMethod === 'Tiền mặt' ? modal.confirm({ title: "Đã thu đủ tiền từ khách?", content: "Xác nhận sẽ gửi đơn xuống quầy pha chế.", okText: "Đã thu tiền", cancelText: "Chưa thu", onOk: handleOrder }) : handleOrder()}
                 className="checkout-btn"
-                disabled={cart.length === 0}
+                loading={submitting} disabled={cart.length === 0 || Boolean(qrPayment)}
               >
                 XÁC NHẬN & THANH TOÁN
               </Button>
@@ -269,6 +367,17 @@ const POSPage = () => {
         </Col>
       </Row>
 
+      <Modal title="Thanh toán QR PayOS" open={Boolean(qrPayment)} footer={null} closable={false} mask={{ closable: false }}>
+        {qrPayment && <div style={{ textAlign: 'center' }}>
+          <p>{qrPayment.amount.toLocaleString('vi-VN')} đ</p>
+          <QRCodeSVG value={qrPayment.qrCode || qrPayment.checkoutUrl} size={240} />
+          <p>Quét mã để thanh toán. Đơn sẽ tự gửi xuống pha chế khi PayOS xác nhận.</p>
+          {paymentError && <p role="status">{paymentError}</p>}
+          {cancellationError && <p role="alert">{cancellationError}</p>}
+          <p><Button danger loading={cancellingPayment} onClick={cancelPayment}>Hủy thanh toán</Button></p>
+          <a href={qrPayment.checkoutUrl} target="_blank" rel="noreferrer">Mở trang thanh toán</a>
+        </div>}
+      </Modal>
       <Modal
         open={optionModal.open}
         title={
@@ -314,7 +423,7 @@ const POSPage = () => {
         cancelButtonProps={{ size: 'large', style: { borderRadius: 10 } }}
         width={500}
         centered
-        destroyOnClose
+        forceRender
       >
         <Form form={optionForm} layout="vertical" initialValues={{ sugar: "100%", ice: "100%", size: "S" }} style={{ marginTop: 24 }}>
           <Row gutter={16}>
@@ -415,11 +524,17 @@ const POSPage = () => {
         }
         .cart-footer { padding: 24px; background: #fff; }
         .checkout-btn {
-          height: 56px !important; border-radius: 14px !important;
+          height: auto !important; min-height: 56px; border-radius: 14px !important;
+          padding: 12px !important; min-width: 0; max-width: 100%;
+          white-space: normal !important; text-align: center; line-height: 1.4;
           font-weight: 800 !important; font-size: 16px !important;
           letter-spacing: 0.5px;
           background: linear-gradient(135deg, #1677ff 0%, #0369a1 100%) !important;
           border: none !important;
+        }
+        .checkout-btn > span {
+          min-width: 0; max-width: 100%; white-space: normal;
+          overflow-wrap: anywhere;
         }
         .action-btn:hover { background: #f1f5f9 !important; border-radius: 6px; }
       `}</style>

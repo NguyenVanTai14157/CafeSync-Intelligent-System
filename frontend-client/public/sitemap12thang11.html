@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sitemap CaféSync — 12 tháng 11</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #eef1f5; color: #263348; font-family: 'Source Sans 3', Arial, sans-serif; }
+        .toolbar { display: flex; justify-content: center; gap: 10px; padding: 20px; flex-wrap: wrap; }
+        .toolbar button { font: inherit; padding: 11px 24px; border: 1px solid #c9d1dc; border-radius: 7px; background: white; color: #334155; cursor: pointer; }
+        .toolbar button[aria-selected="true"] { background: #203047; border-color: #203047; color: white; }
+        .hint { text-align: center; margin: 0 20px 20px; font-size: 14px; color: #59677a; }
+        .panel { margin: 0 auto 32px; max-width: 1640px; padding: 0 16px; }
+        #customer, #staff { max-width: 1352px; }
+        #manager { max-width: 1592px; }
+        [hidden] { display: none !important; }
+        .viewport { overflow: hidden; background: white; border-radius: 4px; }
+        .diagram { padding: 38px 28px 32px; background: white; transform-origin: top left; }
+        .customer { width: 1320px; --accent: #12805c; --tint: #f2f9f6; }
+        .staff { width: 1320px; --accent: #b25c24; --tint: #fdf7f1; }
+        .manager { width: 1560px; --accent: #305b9d; --tint: #f3f6fc; }
+        .root { width: max-content; max-width: 100%; margin: 0 auto; padding: 17px 34px; background: #203047; color: white; text-align: center; font-size: 21px; font-weight: 700; border-radius: 7px; letter-spacing: .2px; }
+        .stem { height: 35px; border-left: 2px solid #c4ceda; width: 0; margin: auto; }
+        .branches { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 18px; }
+        .branch { position: relative; padding-top: 29px; min-width: 0; }
+        .branch::before { content: ''; position: absolute; height: 2px; background: #c4ceda; left: -9px; right: -9px; top: 0; }
+        .branch:first-child::before { left: 50%; }
+        .branch:last-child::before { right: 50%; }
+        .branch::after { content: ''; position: absolute; top: 0; left: 50%; height: 29px; width: 2px; background: #c4ceda; }
+        .branch h2 { min-height: 52px; display: flex; align-items: center; justify-content: center; margin: 0; padding: 10px 7px; border: 1.5px solid var(--accent); border-radius: 6px; text-align: center; color: var(--accent); font-size: 16px; font-weight: 700; background: white; }
+        .leaves { position: relative; list-style: none; margin: 0; padding: 17px 0 0 13px; }
+        .leaves::before { content: ''; position: absolute; top: 0; bottom: 21px; left: 0; width: 1.5px; background: #ccd5e0; }
+        .leaves li { position: relative; margin: 0 0 10px; min-height: 40px; display: flex; align-items: center; justify-content: center; padding: 10px 9px; border: 1px solid #e0e6ed; border-radius: 5px; background: var(--tint); font-size: 15.5px; text-align: center; line-height: 1.4; overflow-wrap: break-word; }
+        .leaves li::before { content: ''; position: absolute; width: 13px; height: 1.5px; background: #ccd5e0; top: 50%; left: -14px; }
+        .leaves li:last-child { margin-bottom: 0; }
+        .staff .branches { gap: 25px; }
+        .staff .branch::before { left: -13px; right: -13px; }
+        .staff .branch:first-child::before { left: 50%; }
+        .staff .branch:last-child::before { right: 50%; }
+        .staff .leaves li { font-size: 17px; }
+        .manager .branches { gap: 13px; }
+        .manager .branch::before { left: -7px; right: -7px; }
+        .manager .branch:first-child::before { left: 50%; }
+        .manager .branch:last-child::before { right: 50%; }
+        .manager .branch h2 { font-size: 15px; }
+        .manager .leaves { padding-left: 10px; }
+        .manager .leaves li { font-size: 15px; padding: 9px 7px; }
+        .manager .leaves li::before { width: 10px; left: -11px; }
+        .caption { margin: 16px 0 0; text-align: center; font: italic 18px 'Times New Roman', serif; color: #273243; }
+        @media print {
+            @page { size: A4 landscape; margin: 10mm; }
+            body { background: white; }
+            .toolbar, .hint { display: none; }
+            .panel { margin: 0; padding: 0; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="toolbar" role="tablist" aria-label="Chọn sơ đồ theo vai trò">
+        <button id="tab-customer" type="button" role="tab" aria-selected="true" aria-controls="customer" data-panel="customer">Khách hàng</button>
+        <button id="tab-staff" type="button" role="tab" aria-selected="false" aria-controls="staff" data-panel="staff">Nhân viên</button>
+        <button id="tab-manager" type="button" role="tab" aria-selected="false" aria-controls="manager" data-panel="manager">Quản lý</button>
+    </nav>
+    <p class="hint">Chọn vai trò, chụp vùng sơ đồ nền trắng để đưa vào Word. Có thể nhấn F11 để xem toàn màn hình.</p>
+
+    <section class="panel" id="customer" role="tabpanel" aria-labelledby="tab-customer">
+        <div class="viewport">
+            <div class="diagram customer">
+                <h1 class="root">SITEMAP KHÁCH HÀNG</h1>
+                <div class="stem"></div>
+                <div class="branches" style="--columns: 6">
+                    <section class="branch"><h2>TRANG CHỦ</h2><ul class="leaves">
+                        <li>Tìm kiếm món</li>
+                        <li>Lọc danh mục</li>
+                        <li>Xem chi tiết món</li>
+                        <li>Gợi ý món</li>
+                    </ul></section>
+                    <section class="branch"><h2>TÀI KHOẢN</h2><ul class="leaves">
+                        <li>Đăng nhập</li>
+                        <li>Đăng ký</li>
+                        <li>Đăng xuất</li>
+                    </ul></section>
+                    <section class="branch"><h2>GIỎ HÀNG</h2><ul class="leaves">
+                        <li>Quản lý giỏ hàng</li>
+                    </ul></section>
+                    <section class="branch"><h2>ĐẶT HÀNG</h2><ul class="leaves">
+                        <li>Đặt món</li>
+                        <li>Thanh toán QR</li>
+                        <li>Theo dõi đơn hàng</li>
+                        <li>Lịch sử đơn hàng</li>
+                    </ul></section>
+                    <section class="branch"><h2>YÊU THÍCH</h2><ul class="leaves">
+                        <li>Quản lý món yêu thích</li>
+                    </ul></section>
+                    <section class="branch"><h2>TRỢ LÝ AI</h2><ul class="leaves">
+                        <li>Chatbot hỗ trợ</li>
+                    </ul></section>
+                </div>
+            </div>
+        </div>
+        <p class="caption">Hình 4.1. Sơ đồ Site map Khách hàng</p>
+    </section>
+
+    <section class="panel" id="staff" role="tabpanel" aria-labelledby="tab-staff" hidden>
+        <div class="viewport">
+            <div class="diagram staff">
+                <h1 class="root">SITEMAP NHÂN VIÊN</h1>
+                <div class="stem"></div>
+                <div class="branches" style="--columns: 4">
+                    <section class="branch"><h2>DASHBOARD</h2><ul class="leaves">
+                        <li>Thống kê doanh thu</li>
+                        <li>Thống kê đơn hàng</li>
+                        <li>Biểu đồ doanh thu</li>
+                        <li>Báo cáo vận hành</li>
+                    </ul></section>
+                    <section class="branch"><h2>ĐIỀU PHỐI ĐƠN HÀNG</h2><ul class="leaves">
+                        <li>Xem đơn hàng</li>
+                        <li>Tìm kiếm đơn hàng</li>
+                        <li>Lọc trạng thái</li>
+                        <li>Cập nhật trạng thái</li>
+                        <li>Lịch sử đơn hàng</li>
+                    </ul></section>
+                    <section class="branch"><h2>BÁN HÀNG TẠI QUẦY (POS)</h2><ul class="leaves">
+                        <li>Chọn món</li>
+                        <li>Quản lý giỏ hàng</li>
+                        <li>Thanh toán</li>
+                    </ul></section>
+                    <section class="branch"><h2>TÀI KHOẢN</h2><ul class="leaves">
+                        <li>Đăng nhập</li>
+                        <li>Đăng xuất</li>
+                    </ul></section>
+                </div>
+            </div>
+        </div>
+        <p class="caption">Hình 4.2. Sơ đồ Site map Nhân viên</p>
+    </section>
+
+    <section class="panel" id="manager" role="tabpanel" aria-labelledby="tab-manager" hidden>
+        <div class="viewport">
+            <div class="diagram manager">
+                <h1 class="root">SITEMAP QUẢN LÝ</h1>
+                <div class="stem"></div>
+                <div class="branches" style="--columns: 8">
+                    <section class="branch"><h2>DASHBOARD</h2><ul class="leaves">
+                        <li>Thống kê doanh thu</li>
+                        <li>Thống kê đơn hàng</li>
+                        <li>Biểu đồ doanh thu</li>
+                        <li>Báo cáo vận hành</li>
+                    </ul></section>
+                    <section class="branch"><h2>ĐƠN HÀNG</h2><ul class="leaves">
+                        <li>Xem đơn hàng</li>
+                        <li>Tìm kiếm đơn hàng</li>
+                        <li>Lọc trạng thái</li>
+                        <li>Cập nhật trạng thái</li>
+                        <li>Lịch sử đơn hàng</li>
+                    </ul></section>
+                    <section class="branch"><h2>DANH MỤC</h2><ul class="leaves">
+                        <li>Xem danh mục</li>
+                        <li>Thêm danh mục</li>
+                        <li>Sửa danh mục</li>
+                        <li>Xóa danh mục</li>
+                    </ul></section>
+                    <section class="branch"><h2>SẢN PHẨM</h2><ul class="leaves">
+                        <li>Xem sản phẩm</li>
+                        <li>Thêm món</li>
+                        <li>Sửa món</li>
+                        <li>Xóa món</li>
+                    </ul></section>
+                    <section class="branch"><h2>BÀN &amp; QR</h2><ul class="leaves">
+                        <li>Quản lý bàn</li>
+                        <li>Xem mã QR</li>
+                        <li>In mã QR</li>
+                    </ul></section>
+                    <section class="branch"><h2>NHÂN SỰ</h2><ul class="leaves">
+                        <li>Xem người dùng</li>
+                        <li>Thêm người dùng</li>
+                        <li>Sửa người dùng</li>
+                        <li>Phân quyền</li>
+                        <li>Xóa người dùng</li>
+                    </ul></section>
+                    <section class="branch"><h2>BÁO CÁO</h2><ul class="leaves">
+                        <li>Thống kê doanh thu</li>
+                        <li>Biểu đồ doanh thu</li>
+                    </ul></section>
+                    <section class="branch"><h2>TÀI KHOẢN</h2><ul class="leaves">
+                        <li>Đăng nhập</li>
+                        <li>Đăng xuất</li>
+                    </ul></section>
+                </div>
+            </div>
+        </div>
+        <p class="caption">Hình 4.3. Sơ đồ Site map Quản lý</p>
+    </section>
+
+    <script>
+        const tabs = [...document.querySelectorAll('[role="tab"]')];
+
+        function fitDiagram() {
+            const panel = document.querySelector('.panel:not([hidden])');
+            const viewport = panel.querySelector('.viewport');
+            const diagram = panel.querySelector('.diagram');
+            const scale = Math.min(1, viewport.clientWidth / diagram.offsetWidth);
+            diagram.style.transform = `scale(${scale})`;
+            viewport.style.height = `${Math.ceil(diagram.offsetHeight * scale)}px`;
+        }
+
+        function selectPanel(tab) {
+            for (const button of tabs) {
+                const selected = button === tab;
+                button.setAttribute('aria-selected', String(selected));
+                document.getElementById(button.dataset.panel).hidden = !selected;
+            }
+            fitDiagram();
+        }
+
+        for (const tab of tabs) {
+            tab.addEventListener('click', () => selectPanel(tab));
+        }
+        window.addEventListener('resize', fitDiagram);
+        fitDiagram();
+    </script>
+</body>
+</html>

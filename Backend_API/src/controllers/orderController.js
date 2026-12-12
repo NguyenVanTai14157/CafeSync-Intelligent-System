@@ -2,10 +2,23 @@ const Order = require("../models/Order");
 const { isStaff, staffAuthError, nextStatus } = require('../utils/orderWorkflow');
 const { isValidTableNumber, verifyTableQrToken } = require('../utils/tableQr');
 const backupDocument = require('../services/backupDocument');
+const { performance } = require('node:perf_hooks');
 const getPayOS = () => {
   const PayOS = require('@payos/node');
   return new PayOS(process.env.PAYOS_CLIENT_ID, process.env.PAYOS_API_KEY, process.env.PAYOS_CHECKSUM_KEY);
 };
+
+async function measurePaymentStep(step, source, operation) {
+  const start = performance.now();
+  let ok = false;
+  try {
+    const result = await operation();
+    ok = true;
+    return result;
+  } finally {
+    console.info('[PayOS timing]', { step, source, ok, durationMs: Math.round(performance.now() - start) });
+  }
+}
 
 // 📌 1. Xử lý đặt hàng
 const createOrder = async (req, res) => {
@@ -160,9 +173,11 @@ const createOrder = async (req, res) => {
         cancelUrl: `${BACKEND_URL}/api/orders/cancel/${finalOrderID}`,
       };
 
-      const paymentLinkRes = await payosInstance.createPaymentLink(paymentData);
+      const source = isPOSOrder ? 'pos' : 'customer';
+      const paymentLinkRes = await measurePaymentStep('create_payment_link', source,
+        () => payosInstance.createPaymentLink(paymentData));
 
-      const pendingOrder = await Order.create({
+      const pendingOrder = await measurePaymentStep('save_pending_order', source, () => Order.create({
         orderID: finalOrderID,
         items: sanitizedItems,
         totalPrice,
@@ -173,9 +188,9 @@ const createOrder = async (req, res) => {
         status: "Chờ thanh toán",
         paymentStatus: 'pending',
         payosOrderCode: orderCode,
-        source: isPOSOrder ? 'pos' : 'customer',
+        source,
         createdAt: Date.now(),
-      });
+      }));
 
       // Pending payments do not enter the preparation queue.
 
@@ -188,7 +203,7 @@ const createOrder = async (req, res) => {
       });
 
     } catch (payError) {
-      console.error("Lỗi PayOS:", payError);
+      console.error('Lỗi tạo đơn PayOS:', payError?.name, payError?.response?.status);
       return res.status(500).json({ message: "Lỗi kết nối cổng thanh toán!" });
     }
 
@@ -199,20 +214,61 @@ const createOrder = async (req, res) => {
 };
 
 // 📌 2. Lấy tất cả đơn hàng
+const paidOrdersFilter = {
+  $or: [
+    { paymentStatus: 'paid' },
+    { paymentStatus: { $exists: false }, status: { $in: ['Hoàn thành', 'Đã thanh toán', 'Đã xong'] } }
+  ]
+};
+
 const getOrders = async (req, res) => {
   try {
-    const orders = await Order.find({
-      $or: [
-        { paymentStatus: 'paid' },
-        { paymentStatus: { $exists: false }, status: { $in: ['Hoàn thành', 'Đã thanh toán', 'Đã xong'] } }
-      ]
-    }).sort({ createdAt: -1 });
+    const orders = await Order.find(paidOrdersFilter).sort({ createdAt: -1 });
     res.json(orders.map(order => {
       const data = order.toObject ? order.toObject() : order;
       return { ...data, paymentStatus: 'paid' };
     }));
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+};
+
+const getManagementOrders = async (req, res) => {
+  const { view = 'active', page = '1', pageSize = '10', search = '', fields } = req.query;
+  const pageNumber = Number(page);
+  const limit = Number(pageSize);
+  if (!['active', 'history', 'all', 'today', 'waiting'].includes(view) ||
+      typeof page !== 'string' || !Number.isSafeInteger(pageNumber) || pageNumber < 1 ||
+      typeof pageSize !== 'string' || !Number.isInteger(limit) || limit < 1 || limit > 50 ||
+      !Number.isSafeInteger((pageNumber - 1) * limit) || typeof search !== 'string' || search.length > 64 ||
+      (fields !== undefined && fields !== 'summary')) {
+    return res.status(400).json({ message: 'Bộ lọc hoặc phân trang đơn hàng không hợp lệ.' });
+  }
+
+  const filter = { ...paidOrdersFilter };
+  if (view === 'active') filter.status = { $in: ['Chờ pha chế', 'Đang pha chế'] };
+  if (view === 'waiting') filter.status = 'Chờ pha chế';
+  if (view === 'history') filter.status = { $in: ['Hoàn thành', 'Đã xong'] };
+  if (view === 'today') {
+    const offset = 7 * 60 * 60 * 1000;
+    const start = new Date(Date.now() + offset);
+    start.setUTCHours(0, 0, 0, 0);
+    filter.createdAt = { $gte: new Date(start.getTime() - offset), $lt: new Date(start.getTime() - offset + 86400000) };
+  }
+  const term = search.trim();
+  if (term) filter.orderID = { $regex: term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+
+  try {
+    const projection = fields === 'summary' ? 'orderID location totalPrice status' :
+      'orderID items totalPrice location tableNumber customerName paymentMethod status createdAt';
+    const orders = Order.find(filter).select(projection).sort({ createdAt: -1, _id: -1 }).lean();
+    // The active queue is small and its tabs share one snapshot. History is always paginated.
+    const [items, total] = view === 'active'
+      ? [await orders, null]
+      : await Promise.all([orders.skip((pageNumber - 1) * limit).limit(limit), Order.countDocuments(filter)]);
+    res.json({ items: items.map(order => ({ ...order, paymentStatus: 'paid' })), total: total ?? items.length });
+  } catch (err) {
+    res.status(500).json({ message: 'Không thể tải danh sách đơn hàng.' });
   }
 };
 
@@ -470,6 +526,7 @@ const posPaymentStatus = async (req, res) => {
     const order = await Order.findById(req.params.id);
     if (!order || !order.payosOrderCode) return res.status(404).json({ message: 'Không tìm thấy thanh toán QR.' });
     if (order.paymentStatus === 'paid') return res.json({ status: 'PAID' });
+    if (req.body?.localOnly === true) return res.json({ status: 'PENDING' });
     const payment = await getPayOS().getPaymentLinkInformation(order.payosOrderCode);
     if (payment.status === 'PAID') {
       const paid = await releasePaidOrder(req, order.payosOrderCode, payment.amountPaid);
@@ -553,6 +610,7 @@ const confirmCashPayment = async (req, res) => {
 module.exports = {
   createOrder,
   getOrders,
+  getManagementOrders,
   getOrdersByEmail,
   getOrderById,
   trackOrderById,

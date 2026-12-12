@@ -99,7 +99,7 @@ const CategoryPage = () => {
   };
 
   return (
-    <div className="modern-card animated-fade-in">
+    <div className="modern-card">
       {/* ===== HEADER ===== */}
       <div style={{ marginBottom: 24, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -275,11 +275,6 @@ const CategoryPage = () => {
 
       <style>{`
         .category-scroll::-webkit-scrollbar { display: none; }
-        .animated-fade-in { animation: fadeIn 0.5s ease-out; }
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(10px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
         .category-product-card:hover .product-img-hover {
           transform: scale(1.1);
         }

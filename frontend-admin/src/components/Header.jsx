@@ -10,6 +10,7 @@ import {
   BellOutlined
 } from "@ant-design/icons";
 import { useNavigate, useLocation, Link } from "react-router-dom";
+import { useQueryClient } from '@tanstack/react-query';
 
 const { Header: AntHeader } = Layout;
 const { Text } = Typography;
@@ -17,6 +18,7 @@ const { Text } = Typography;
 const Header = ({ collapsed, setCollapsed }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
 
   const userStr = localStorage.getItem("user");
   const user = userStr ? JSON.parse(userStr) : null;
@@ -35,6 +37,7 @@ const Header = ({ collapsed, setCollapsed }) => {
   const handleLogout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
+    queryClient.clear();
     navigate("/login");
   };
 

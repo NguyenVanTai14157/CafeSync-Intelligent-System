@@ -1,6 +1,6 @@
 import OperationalCharts from '../components/LiveOperationalCharts';
 import { useEffect, useState } from "react";
-import { App, Typography, Row, Col, Card, Statistic, Table, Tag, Empty, Spin, Button, Space, Avatar } from "antd";
+import { Typography, Row, Col, Card, Statistic, Table, Tag, Empty, Spin, Button, Space, Avatar } from "antd";
 import { 
   DollarOutlined, 
   ShoppingCartOutlined, 
@@ -13,6 +13,7 @@ import {
   GlobalOutlined
 } from "@ant-design/icons";
 import axios from "axios";
+import axiosClient from '../services/axiosClient';
 import { useNavigate } from "react-router-dom";
 import { Line } from "react-chartjs-2";
 import {
@@ -26,8 +27,7 @@ import {
   Legend,
   Filler
 } from "chart.js";
-import { io } from "socket.io-client";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 ChartJS.register(
   CategoryScale,
@@ -55,23 +55,20 @@ const fetchAdminData = async () => {
 
 // ⚡ Hàm fetch dữ liệu cho Manager/Staff
 const fetchStaffData = async () => {
-  const [statsRes, ordersRes, chartRes] = await Promise.all([
+  const [statsRes, chartRes] = await Promise.all([
     axios.get(`${API_URL}/api/reports/stats`),
-    axios.get(`${API_URL}/api/orders`),
     axios.get(`${API_URL}/api/reports/chart/week`)
   ]);
-  return { stats: statsRes.data, orders: ordersRes.data, chart: chartRes.data };
+  return { stats: statsRes.data, chart: chartRes.data };
 };
 
 const WelcomePage = () => {
-  const { notification } = App.useApp();
-  const [filteredOrders, setFilteredOrders] = useState([]);
   const [activeFilter, setActiveFilter] = useState("recent");
+  const [orderPage, setOrderPage] = useState(1);
   const [filteredUsers, setFilteredUsers] = useState([]);
   const [userFilter, setUserFilter] = useState("all");
   const user = JSON.parse(localStorage.getItem("user") || "{}");
   const navigate = useNavigate();
-  const rqClient = useQueryClient();
 
   const isAdmin = user?.role === 'admin';
 
@@ -80,55 +77,35 @@ const WelcomePage = () => {
     queryKey: ["dashboard", isAdmin ? "admin" : "operations"],
     queryFn: isAdmin ? fetchAdminData : fetchStaffData,
   });
+  const recent = activeFilter === 'recent';
+  const { data: orders, isLoading: ordersLoading, isError: ordersError, refetch: retryOrders } = useQuery({
+    queryKey: ['dashboard-orders', activeFilter, recent ? 1 : orderPage],
+    queryFn: async ({ signal }) => (await axiosClient.get('/orders/management', {
+      signal,
+      params: {
+        view: recent ? 'all' : activeFilter === 'pending' ? 'waiting' : 'today',
+        fields: 'summary', page: recent ? 1 : orderPage, pageSize: recent ? 8 : 5,
+      },
+    })).data,
+    enabled: !isAdmin,
+  });
+  const lastOrderPage = orders ? Math.max(1, Math.ceil(orders.total / 5)) : orderPage;
+  useEffect(() => {
+    if (!recent && orderPage > lastOrderPage) setOrderPage(lastOrderPage);
+  }, [recent, orderPage, lastOrderPage]);
 
   // Khi data thay đổi, cập nhật lại filter
   useEffect(() => {
-    if (!data) return;
-    if (isAdmin) {
-      setFilteredUsers(data.users);
-    } else {
-      const filtered = applyFilterLogic(data.orders, activeFilter);
-      setFilteredOrders(filtered);
-    }
-  }, [data, activeFilter]);
-
-  // Socket real-time: khi có đơn mới, invalidate cache để refetch
-  useEffect(() => {
-    const socket = io(API_URL);
-    socket.on("new_order", (newOrder) => {
-      rqClient.invalidateQueries({ queryKey: ["dashboard"] });
-      notification.success({
-        title: "Đơn hàng mới!",
-        description: `Mã đơn: ${newOrder.orderID} vừa được tạo.`,
-        placement: "bottomRight",
-        icon: <ThunderboltOutlined style={{ color: '#1677ff' }} />
-      });
-    });
-
-    const onUpdate = () => rqClient.invalidateQueries({ queryKey: ["dashboard"] });
-    socket.on("order_updated", onUpdate);
-    return () => socket.disconnect();
-  }, [rqClient, notification]);
+    if (isAdmin && data) setFilteredUsers(data.users);
+  }, [isAdmin, data]);
 
   const stats = data?.stats || null;
-  const allOrders = data?.orders || [];
   const chartData = data?.chart || null;
   const allUsers = data?.users || [];
 
-  function applyFilterLogic(data, filterType) {
-    if (filterType === "today") {
-      const todayStr = new Date().toISOString().split("T")[0];
-      return data.filter(o => new Date(o.createdAt).toISOString().split("T")[0] === todayStr);
-    } else if (filterType === "pending") {
-      return data.filter(o => o.paymentStatus === "paid" && o.status === "Chờ pha chế");
-    }
-    return data.slice(0, 8);
-  }
-
   const applyFilter = (filterType) => {
     setActiveFilter(filterType);
-    const filtered = applyFilterLogic(allOrders, filterType);
-    setFilteredOrders(filtered);
+    setOrderPage(1);
   };
 
   const applyUserFilter = (roleType) => {
@@ -494,8 +471,12 @@ const WelcomePage = () => {
             >
               <Table 
                 columns={orderColumns} 
-                dataSource={filteredOrders} 
-                pagination={{ pageSize: 5 }} 
+                dataSource={orders?.items || []}
+                loading={ordersLoading}
+                locale={{ emptyText: ordersError ? <Button onClick={() => retryOrders()}>Thử tải lại đơn hàng</Button> : 'Không có đơn hàng' }}
+                pagination={{ pageSize: 5, showSizeChanger: false, ...(recent ? {} : {
+                  current: orderPage, total: orders?.total ?? 0, onChange: setOrderPage,
+                }) }}
                 rowKey="_id" 
                 size="middle" 
               />

@@ -102,7 +102,7 @@ const Checkout = () => {
             }
 
             if (paymentMethod !== "Tiền mặt" && response.data.checkoutUrl) {
-                setTimeout(() => { window.location.href = response.data.checkoutUrl; }, 1000);
+                window.location.href = response.data.checkoutUrl;
             } else {
                 Swal.fire({
                     icon: 'success',

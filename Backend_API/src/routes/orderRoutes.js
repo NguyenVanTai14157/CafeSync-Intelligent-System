@@ -1,9 +1,11 @@
 const express = require("express");
 const router = express.Router();
+const { requireStaff } = require('../middleware/auth.middleware');
 
 const {
     createOrder,
     getOrders,
+    getManagementOrders,
     getOrderById,
     trackOrderById,
     updateOrderStatus,
@@ -31,6 +33,7 @@ router.post("/:id/cancel-pos-payment", cancelPosPayment);
 
 // 3. Lấy danh sách & Lịch sử
 router.get("/", getOrders);
+router.get('/management', requireStaff, getManagementOrders);
 router.get("/user/:email", getOrdersByEmail);
 
 // 4. Hủy đơn (Xử lý khi khách bấm nút Hủy trên PayOS)

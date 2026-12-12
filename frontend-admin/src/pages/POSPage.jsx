@@ -83,34 +83,50 @@ const POSPage = () => {
     if (!qrPayment || cancellingPayment) return;
     let active = true;
     let checking = false;
-    const check = async () => {
-      if (checking) return;
+    let pendingLocalCheck = false;
+    const controller = new AbortController();
+    const check = async (localOnly) => {
+      if (!active) return;
+      if (checking) {
+        if (localOnly) pendingLocalCheck = true;
+        return;
+      }
       checking = true;
       try {
-        const { data } = await axiosClient.post('/orders/' + qrPayment._id + '/pos-payment-status');
-        if (active) setPaymentError('');
-        if (['CANCELLED', 'EXPIRED'].includes(data.status) && active) {
+        const { data } = await axiosClient.post('/orders/' + qrPayment._id + '/pos-payment-status',
+          { localOnly }, { signal: controller.signal });
+        if (!active) return;
+        if (!localOnly || data.status === 'PAID') setPaymentError('');
+        if (['CANCELLED', 'EXPIRED'].includes(data.status)) {
+          active = false;
           setQrPayment(null);
           message.info('Thanh toán đã hủy hoặc hết hạn. Giỏ hàng được giữ lại.');
           return;
         }
         if (data.status !== 'PAID') return;
-        if (active) {
-          setCart(current => JSON.stringify(current) === qrPayment.cart ? [] : current);
-          setQrPayment(null);
-          showPaymentSuccess(modal, qrPayment.amount);
-        }
+        active = false;
+        setCart(current => JSON.stringify(current) === qrPayment.cart ? [] : current);
+        setQrPayment(null);
+        showPaymentSuccess(modal, qrPayment.amount);
       } catch {
         if (active) setPaymentError('Chưa kết nối được dịch vụ xác minh. Hệ thống đang thử lại.');
-      } finally { checking = false; }
+      } finally {
+        checking = false;
+        if (active && pendingLocalCheck) {
+          pendingLocalCheck = false;
+          void check(true);
+        }
+      }
     };
-    check();
-    window.addEventListener('serverDataChanged', check);
-    const timer = setInterval(check, 5000);
+    const checkRecordedPayment = () => { void check(true); };
+    window.addEventListener('paymentConfirmed', checkRecordedPayment);
+    checkRecordedPayment();
+    const timer = setInterval(() => { void check(false); }, 10000);
     return () => {
       active = false;
+      controller.abort();
       clearInterval(timer);
-      window.removeEventListener('serverDataChanged', check);
+      window.removeEventListener('paymentConfirmed', checkRecordedPayment);
     };
   }, [qrPayment, message, cancellingPayment, modal]);
 

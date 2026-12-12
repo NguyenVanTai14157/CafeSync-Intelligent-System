@@ -27,9 +27,40 @@ const queryClient = new QueryClient({
   },
 });
 
-const refreshQueries = () => queryClient.invalidateQueries();
+const affectedQueries = {
+  orders: [['orders'], ['dashboard-orders'], ['pending-orders'], ['dashboard', 'operations'], ['operations']],
+  users: [['dashboard', 'admin']],
+  products: [['products'], ['operations']],
+  categories: [['products'], ['operations']],
+  toppings: [['products']],
+  tables: [['tables'], ['operations']],
+  'table-status': [['operations']],
+  reports: [['dashboard', 'operations'], ['operations']],
+};
+const changedResources = new Set();
+let refreshTimer;
+const refreshQueries = event => {
+  const resource = event.detail?.resource || 'all';
+  if (resource === 'table-status') {
+    // The socket updates the open table card. A later mount can reconcile any missed event.
+    void queryClient.invalidateQueries({ queryKey: ['tables'], refetchType: 'none' });
+  }
+  changedResources.add(resource);
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    const refreshAll = changedResources.has('all') || changedResources.has('reconnect');
+    const keys = [...changedResources].flatMap(resource => affectedQueries[resource] || []);
+    changedResources.clear();
+    refreshTimer = undefined;
+    queryClient.invalidateQueries({ predicate: ({ queryKey }) => refreshAll ||
+      keys.some(key => key.every((part, index) => queryKey[index] === part)) });
+  }, 250);
+};
 window.addEventListener('serverDataChanged', refreshQueries);
-if (import.meta.hot) import.meta.hot.dispose(() => window.removeEventListener('serverDataChanged', refreshQueries));
+if (import.meta.hot) import.meta.hot.dispose(() => {
+  clearTimeout(refreshTimer);
+  window.removeEventListener('serverDataChanged', refreshQueries);
+});
 
 function App() {
   return (

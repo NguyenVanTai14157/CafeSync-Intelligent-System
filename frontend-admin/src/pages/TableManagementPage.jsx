@@ -1,6 +1,7 @@
-import { useDataRevision } from '../utils/liveData';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { memo, startTransition, useState, useEffect, useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import axios from 'axios';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import API_URL from '../config';
 import { io } from "socket.io-client";
@@ -41,12 +42,63 @@ const getAuthHeaders = () => {
   const token = localStorage.getItem('token');
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
+const tablesKey = ['tables'];
+const visibleQrCallbacks = new WeakMap();
+let qrObserver;
+
+const TableQr = memo(function TableQr({ value, printing }) {
+  const wrapper = useRef(null);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
+
+  useEffect(() => {
+    if (visible || printing) return;
+    if (!qrObserver) {
+      qrObserver = new IntersectionObserver(entries => {
+        startTransition(() => {
+          for (const { target, isIntersecting } of entries) {
+            if (!isIntersecting) continue;
+            visibleQrCallbacks.get(target)?.();
+            qrObserver.unobserve(target);
+          }
+        });
+      }, { rootMargin: '120px 0px' });
+    }
+    const element = wrapper.current;
+    visibleQrCallbacks.set(element, () => setVisible(true));
+    qrObserver.observe(element);
+    return () => {
+      visibleQrCallbacks.delete(element);
+      qrObserver.unobserve(element);
+    };
+  }, [visible, printing]);
+
+  return (
+    <div ref={wrapper} className="qr-wrapper" style={{ margin: '24px 20px' }}>
+      {visible || printing ? (
+        <QRCodeSVG value={value} size={140} level="H" includeMargin={false} bgColor="#f8fafc" fgColor="#1e293b" />
+      ) : <div aria-hidden="true" style={{ width: 140, height: 140 }} />}
+    </div>
+  );
+});
 
 const TableManagementPage = () => {
-  const revision = useDataRevision('tables');
   const { message, notification } = App.useApp();
-  const [tables, setTables] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const { data: tables = [], isPending, error, refetch } = useQuery({
+    queryKey: tablesKey,
+    // Let an in-flight read finish and warm the cache even if the page unmounts briefly.
+    queryFn: async () => {
+      const { data } = await axios.get(`${API_URL}/api/tables`, { headers: getAuthHeaders() });
+      const current = queryClient.getQueryData(tablesKey) || [];
+      const byNumber = new Map(current.map(table => [table.tableNumber, table]));
+      return data.map(table => {
+        const previous = byNumber.get(table.tableNumber);
+        return previous && previous.__v > table.__v ? previous : table;
+      });
+    },
+  });
+  const [savingTables, setSavingTables] = useState({});
+  const [printing, setPrinting] = useState(false);
   const [filter, setFilter] = useState('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [form] = Form.useForm();
@@ -58,7 +110,6 @@ const TableManagementPage = () => {
       message.success(`Thêm bàn số ${values.tableNumber} thành công!`);
       setIsModalOpen(false);
       form.resetFields();
-      fetchTables();
     } catch (err) {
       if (err.response) {
         message.error(err.response.data.message || 'Lỗi khi thêm bàn');
@@ -68,37 +119,39 @@ const TableManagementPage = () => {
 
   const clientBaseUrl = window.location.hostname === 'localhost' ? 'http://localhost:3001' : 'https://cafe-sync-intelligent-system.vercel.app';
 
-  const fetchTables = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await axios.get(`${API_URL}/api/tables`, { headers: getAuthHeaders() });
-      setTables(res.data);
-    } catch (err) {
-      message.error(err.response?.data?.message || err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [message]);
+  useEffect(() => {
+    if (error) message.error(error.response?.data?.message || error.message);
+  }, [error, message]);
+
+  const applyTableStatus = useCallback(updated => {
+    queryClient.setQueryData(tablesKey, current => current?.map(table => {
+      if (String(table.tableNumber) !== String(updated.tableNumber) || table.__v > updated.__v) return table;
+      return { ...table, status: updated.status, __v: updated.__v ?? table.__v };
+    }));
+  }, [queryClient]);
 
   const updateStatus = async (tableNumber, newStatus) => {
+    setSavingTables(current => ({ ...current, [tableNumber]: true }));
     try {
-      await axios.put(`${API_URL}/api/tables/${tableNumber}/status`, { status: newStatus }, { headers: getAuthHeaders() });
-      setTables(prev =>
-        prev.map(t => t.tableNumber === tableNumber ? { ...t, status: newStatus } : t)
-      );
+      const { data } = await axios.put(`${API_URL}/api/tables/${tableNumber}/status`, { status: newStatus }, { headers: getAuthHeaders() });
+      applyTableStatus(data);
     } catch (err) {
-      console.error('Lỗi cập nhật:', err);
+      message.error(err.response?.data?.message || 'Không cập nhật được trạng thái bàn.');
+    } finally {
+      setSavingTables(current => ({ ...current, [tableNumber]: false }));
     }
   };
 
-  useEffect(() => { 
-    fetchTables(); 
+  useEffect(() => {
     const socket = io(API_URL);
+    let connectedOnce = false;
+    socket.on('connect', () => {
+      if (connectedOnce) void refetch();
+      connectedOnce = true;
+    });
 
     // Lắng nghe sự kiện cập nhật bàn từ server (Socket.io)
     socket.on("table_updated", (updatedTable) => {
-      console.log("📥 Nhận được cập nhật bàn:", updatedTable);
-      
       // Hiển thị thông báo nhỏ để Admin biết
       notification.info({
         title: 'Cập nhật trạng thái bàn',
@@ -107,17 +160,27 @@ const TableManagementPage = () => {
         duration: 3
       });
 
-      setTables(prev => 
-        prev.map(t => String(t.tableNumber) === String(updatedTable.tableNumber) ? { ...t, ...updatedTable } : t)
-      );
+      applyTableStatus(updatedTable);
     });
 
     return () => socket.disconnect();
-  }, [notification, revision, fetchTables]);
+  }, [notification, refetch, applyTableStatus]);
+
+  useEffect(() => {
+    const preparePrint = () => flushSync(() => setPrinting(true));
+    const finishPrint = () => setPrinting(false);
+    window.addEventListener('beforeprint', preparePrint);
+    window.addEventListener('afterprint', finishPrint);
+    return () => {
+      window.removeEventListener('beforeprint', preparePrint);
+      window.removeEventListener('afterprint', finishPrint);
+    };
+  }, []);
 
   const handlePrint = () => {
+    flushSync(() => setPrinting(true));
     const grid = document.getElementById('qr-print-root');
-    if (!grid) { window.print(); return; }
+    if (!grid) { setPrinting(false); return; }
 
     const placeholder = document.createElement('div');
     placeholder.id = '__qr_placeholder__';
@@ -164,17 +227,23 @@ const TableManagementPage = () => {
     `;
     document.head.appendChild(style);
 
-    window.print();
-
-    setTimeout(() => {
-      placeholder.parentNode.insertBefore(grid, placeholder);
+    const restoreGrid = () => {
+      placeholder.parentNode?.insertBefore(grid, placeholder);
       placeholder.remove();
-      const el = document.getElementById('__print_override__');
-      if (el) el.remove();
-    }, 1500);
+      style.remove();
+      setPrinting(false);
+    };
+    window.addEventListener('afterprint', restoreGrid, { once: true });
+    try {
+      window.print();
+    } catch {
+      window.removeEventListener('afterprint', restoreGrid);
+      restoreGrid();
+      message.error('Không thể mở bản in mã QR.');
+    }
   };
 
-  const filtered = filter === 'all' ? tables : tables.filter(t => t.status === filter);
+  const filtered = printing || filter === 'all' ? tables : tables.filter(t => t.status === filter);
 
   const stats = {
     total: tables.length,
@@ -183,7 +252,7 @@ const TableManagementPage = () => {
     reserved: tables.filter(t => t.status === 'Đã đặt trước').length,
   };
 
-  if (loading) return (
+  if (isPending) return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 400, gap: 16 }}>
       <div style={{
         width: 48, height: 48, border: '3px solid #f3f0ea',
@@ -198,8 +267,6 @@ const TableManagementPage = () => {
   return (
     <div style={{ padding: '24px 32px', background: '#f1f5f9', minHeight: '100vh', fontFamily: 'inherit' }}>
       <style>{`
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-        .animated-fade-in { animation: fadeIn 0.5s ease-out; }
         @media print {
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
           .no-print { display: none !important; }
@@ -324,7 +391,7 @@ const TableManagementPage = () => {
       `}</style>
 
       {/* ── Header ── */}
-      <div className="no-print animated-fade-in" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32, flexWrap: 'wrap', gap: 20 }}>
+      <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32, flexWrap: 'wrap', gap: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ 
             width: 48, 
@@ -344,7 +411,7 @@ const TableManagementPage = () => {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <button className="icon-btn" onClick={fetchTables} title="Làm mới">
+          <button className="icon-btn" onClick={() => refetch()} title="Làm mới">
             <ReloadOutlined />
           </button>
           <button 
@@ -390,7 +457,7 @@ const TableManagementPage = () => {
       </Modal>
 
       {/* ── Stat Row ── */}
-      <div className="no-print animated-fade-in" style={{ display: 'flex', gap: 16, marginBottom: 32, flexWrap: 'wrap' }}>
+      <div className="no-print" style={{ display: 'flex', gap: 16, marginBottom: 32, flexWrap: 'wrap' }}>
         {[
           { label: 'Tổng số bàn', value: stats.total, color: '#1e293b', icon: <CoffeeOutlined /> },
           { label: 'Bàn trống', value: stats.empty, color: '#10b981', icon: <CheckCircleFilled /> },
@@ -408,7 +475,7 @@ const TableManagementPage = () => {
       </div>
 
       {/* ── Filter Pills ── */}
-      <div className="no-print animated-fade-in" style={{ display: 'flex', gap: 10, marginBottom: 28, flexWrap: 'wrap' }}>
+      <div className="no-print" style={{ display: 'flex', gap: 10, marginBottom: 28, flexWrap: 'wrap' }}>
         {[
           { key: 'all', label: 'Tất cả trạng thái' },
           { key: 'Trống', label: 'Bàn trống' },
@@ -428,7 +495,7 @@ const TableManagementPage = () => {
       {/* ── Table Grid ── */}
       <div
         id="qr-print-root"
-        className="print-grid animated-fade-in"
+        className="print-grid"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
@@ -476,16 +543,7 @@ const TableManagementPage = () => {
               </div>
 
               {/* QR Code */}
-              <div className="qr-wrapper" style={{ margin: '24px 20px' }}>
-                <QRCodeSVG
-                  value={`${clientBaseUrl}/?table=${table.tableNumber}${table.tableToken ? `&tableToken=${table.tableToken}` : ''}`}
-                  size={140}
-                  level="H"
-                  includeMargin={false}
-                  bgColor="#f8fafc"
-                  fgColor="#1e293b"
-                />
-              </div>
+              <TableQr printing={printing} value={`${clientBaseUrl}/?table=${table.tableNumber}${table.tableToken ? `&tableToken=${table.tableToken}` : ''}`} />
 
               {/* Print Footer */}
               <div className="print-only" style={{
@@ -510,6 +568,7 @@ const TableManagementPage = () => {
                 <div style={{ flex: 1, position: 'relative' }}>
                   <select
                     value={table.status}
+                    disabled={Boolean(savingTables[table.tableNumber])}
                     onChange={(e) => updateStatus(table.tableNumber, e.target.value)}
                     className="status-select"
                   >
@@ -529,7 +588,7 @@ const TableManagementPage = () => {
       </div>
 
       {filtered.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '80px 0', color: '#94a3b8' }} className="animated-fade-in">
+        <div style={{ textAlign: 'center', padding: '80px 0', color: '#94a3b8' }}>
           <CoffeeOutlined style={{ fontSize: 48, marginBottom: 16, display: 'block', opacity: 0.5, margin: '0 auto' }} />
           <p style={{ fontWeight: 600, fontSize: 16 }}>Không tìm thấy bàn nào phù hợp</p>
           <button onClick={() => setFilter('all')} style={{ color: '#1677ff', border: 'none', background: 'none', cursor: 'pointer', fontWeight: 700, marginTop: 8 }}>Xem tất cả bàn</button>

@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import { App, Table, Typography, Tag, Button, Input, Tabs, Badge } from "antd";
-import { io } from "socket.io-client";
-import axios from "axios";
-import API_URL from "../config";
+import { Alert, App, Table, Typography, Tag, Button, Input, Tabs, Badge } from "antd";
+import axiosClient from '../services/axiosClient';
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 const { Title, Text } = Typography;
@@ -12,47 +10,58 @@ const OrderManagementPage = () => {
   const [activeTab, setActiveTab] = useState("active");
   const [busy, setBusy] = useState({});
   const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const rqClient = useQueryClient();
+  const pageSize = 10;
+  const paged = activeTab === 'history' || activeTab === 'all';
 
-  // ⚡ React Query: Cache + auto-polling mỗi 5s
-  const { data: orders = [], isLoading: loading } = useQuery({
-    queryKey: ["orders"],
-    queryFn: async () => {
-      const res = await axios.get(`${API_URL}/api/orders`);
-      return res.data;
-    },
-    refetchInterval: 5000, // Tự động refresh mỗi 5 giây (thay cho setInterval cũ)
+  const activeOrders = useQuery({
+    queryKey: ['orders', 'active'],
+    queryFn: async ({ signal }) => (await axiosClient.get('/orders/management', { signal })).data,
+    enabled: !paged,
+    refetchInterval: 30000,
+  });
+  const pagedOrders = useQuery({
+    queryKey: ['orders', activeTab, page, search],
+    queryFn: async ({ signal }) => (await axiosClient.get('/orders/management', {
+      params: { view: activeTab, page, pageSize, search }, signal,
+    })).data,
+    enabled: paged,
   });
 
   useEffect(() => {
-    const socket = io(API_URL);
-    const merge = (order) => {
-      if (order.paymentStatus !== 'paid') return;
-      rqClient.setQueryData(['orders'], (old = []) => [order, ...old.filter(o => o._id !== order._id)].sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt)));
-      rqClient.invalidateQueries({ queryKey: ['dashboard'] });
-    };
-    const reconnect = () => rqClient.invalidateQueries({ queryKey: ['orders'] });
-    socket.on('new_order', merge); socket.on('order_updated', merge); socket.on('connect', reconnect);
-    return () => socket.disconnect();
-  }, [rqClient]);
+    const timer = setTimeout(() => { setSearch(searchText.trim()); setPage(1); }, 300);
+    return () => clearTimeout(timer);
+  }, [searchText]);
+
+  const query = paged ? pagedOrders : activeOrders;
+  const total = pagedOrders.data?.total;
+  const lastPage = total === undefined ? page : Math.max(1, Math.ceil(total / pageSize));
+  useEffect(() => {
+    if (paged && page > lastPage) setPage(lastPage);
+  }, [paged, page, lastPage]);
+
   const matchesTab = (order, tab) => {
-    if (order.paymentStatus !== 'paid') return false;
-    if (tab === 'all') return true;
-    if (tab === 'history') return order.status === 'Hoàn thành' || order.status === 'Đã xong';
     if (tab === 'waiting') return order.status === 'Chờ pha chế';
     if (tab === 'making') return order.status === 'Đang pha chế';
     return ['Chờ pha chế', 'Đang pha chế'].includes(order.status);
   };
   const tabs = [['active','Đang phục vụ'],['waiting','Chờ pha chế'],['making','Đang làm'],['history','Lịch sử hoàn thành'],['all','Tất cả']];
-  const filteredOrders = orders.filter(o => matchesTab(o, activeTab) && (!searchText.trim() || o.orderID?.toLowerCase().includes(searchText.trim().toLowerCase())));
+  const queue = activeOrders.data?.items || [];
+  const filteredOrders = paged ? (pagedOrders.data?.items || []) : queue.filter(o =>
+    matchesTab(o, activeTab) && o.orderID?.toLowerCase().includes(searchText.trim().toLowerCase()));
   const advance = async (order) => {
     if (busy[order._id]) return;
     setBusy(old => ({ ...old, [order._id]: true }));
     try {
       const status = order.status === 'Chờ pha chế' ? 'Đang pha chế' : 'Hoàn thành';
-      const { data } = await axios.put(API_URL + '/api/orders/' + order._id + '/status', { status }, { headers: { Authorization: 'Bearer ' + localStorage.getItem('token') } });
-      rqClient.setQueryData(['orders'], (old = []) => old.map(o => o._id === data._id ? data : o));
-      rqClient.invalidateQueries({ queryKey: ['dashboard'] });
+      const { data } = await axiosClient.put('/orders/' + order._id + '/status', { status });
+      rqClient.setQueryData(['orders', 'active'], current => {
+        if (!current) return current;
+        const items = current.items.map(o => o._id === data._id ? data : o).filter(o => matchesTab(o, 'active'));
+        return { items, total: items.length };
+      });
       message.success('Đã cập nhật trạng thái');
     } catch (error) {
       message.error(error.response?.data?.message || 'Cập nhật thất bại');
@@ -160,7 +169,7 @@ const OrderManagementPage = () => {
   ];
 
   return (
-    <div className="modern-card animated-fade-in">
+    <div className="modern-card">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 32, flexWrap: 'wrap', gap: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div>
@@ -172,32 +181,35 @@ const OrderManagementPage = () => {
         <Input
           placeholder="Tìm theo mã đơn (vd: CS123)..."
           size="large"
+          maxLength={64}
           onChange={(e) => setSearchText(e.target.value)}
           style={{ width: 350 }}
           className="search-input-modern"
         />
       </div>
 
-      <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabs.map(([key,label]) => ({ key, label: <span>{label} <Badge count={orders.filter(o => matchesTab(o,key)).length} showZero /></span> }))} />
+      <Tabs activeKey={activeTab} onChange={key => { setActiveTab(key); setPage(1); }} items={tabs.map(([key,label]) => ({
+        key,
+        label: <span>{label} {['history', 'all'].includes(key) ? (key === activeTab && total !== undefined && <Badge count={total} showZero overflowCount={99999} />) :
+          (activeOrders.data && <Badge count={queue.filter(o => matchesTab(o, key)).length} showZero />)}</span>,
+      }))} />
+      {query.isError && <Alert type="error" message="Không tải được danh sách đơn hàng." action={<Button onClick={() => query.refetch()}>Thử lại</Button>} />}
       <Table
         dataSource={filteredOrders}
         columns={columns}
         rowKey="_id"
-        loading={loading}
+        loading={query.isLoading}
         locale={{ emptyText: 'Không có đơn hàng' }}
         pagination={{ 
-          pageSize: 10,
+          pageSize,
+          showSizeChanger: false,
+          ...(paged ? { current: page, total: total ?? 0, onChange: setPage } : {}),
           showTotal: (total) => `Tổng cộng ${total} đơn hàng`,
           placement: ["bottomRight"]
         }}
         className="modern-table"
       />
       <style>{`
-        .animated-fade-in { animation: fadeIn 0.5s ease-out; }
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(10px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
         .search-input-modern .ant-input-affix-wrapper {
           border-radius: 10px !important;
           background: #f8fafc !important;

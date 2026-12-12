@@ -40,6 +40,31 @@ test('POS payment checks require staff and return cancellation without releasing
   await controller.posPaymentStatus(request({}, true), cancelled);
   assert.equal(cancelled.body.status, 'CANCELLED');
 });
+
+test('POS realtime checks read recorded payment status without calling PayOS', async () => {
+  PayOS.prototype.getPaymentLinkInformation = async () => assert.fail('realtime checks must not call PayOS');
+  for (const paymentStatus of ['pending', 'paid']) {
+    Order.findById = async () => ({ payosOrderCode: 12345, paymentStatus });
+    const response = res();
+    await controller.posPaymentStatus(request({ localOnly: true }, true), response);
+    assert.equal(response.code, 200);
+    assert.equal(response.body.status, paymentStatus.toUpperCase());
+  }
+});
+
+test('creating a PayOS order logs provider and database timings separately', async t => {
+  const link = { checkoutUrl: 'https://example.test/checkout', qrCode: 'test-qr' };
+  t.mock.method(PayOS.prototype, 'createPaymentLink', async () => link);
+  const log = t.mock.method(console, 'info', () => {});
+  Order.create = async data => ({ ...data, _id: 'test-order' });
+  const req = request({ source: 'pos', paymentMethod: 'Chuyển khoản', orderID: 'CFS12345', items: [], totalPrice: 40000 }, true);
+  req.get = () => '';
+  const response = res();
+  await controller.createOrder(req, response);
+  assert.equal(response.body.checkoutUrl, link.checkoutUrl);
+  assert.deepEqual(log.mock.calls.map(({ arguments: [, timing] }) => timing.step), ['create_payment_link', 'save_pending_order']);
+  assert.ok(log.mock.calls.every(({ arguments: [, timing] }) => timing.ok && timing.source === 'pos' && timing.durationMs >= 0));
+});
 test('only paid orders can advance through the two preparation transitions', () => {
   assert.equal(nextStatus({ status:'Chờ pha chế',paymentStatus:'pending' }),null);
   assert.equal(nextStatus({ status:'Chờ pha chế',paymentStatus:'paid' }),'Đang pha chế');

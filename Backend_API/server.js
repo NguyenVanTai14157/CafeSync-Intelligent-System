@@ -94,13 +94,15 @@ app.use('/api', (req, res, next) => {
     const resource = req.path.startsWith('/auth/register') ? 'users' : req.path.split('/')[1];
     const paymentCheck = req.path.endsWith('/pos-payment-status');
     const cancellingOrder = req.method === 'GET' && req.path.startsWith('/orders/cancel/');
+    const tableStatusUpdate = req.method === 'PUT' && /^\/tables\/[^/]+\/status$/.test(req.path);
     res.on('finish', () => {
         const successfulWrite = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && res.statusCode < 300;
         if (successfulWrite || (cancellingOrder && res.statusCode < 400)) {
             if (paymentCheck && !req.paymentReleased) return;
+            if (req.paymentReleased) notifyClients('payments');
             if (['products', 'categories', 'toppings', 'tables', 'users', 'orders'].includes(resource)) {
                 io.emit('data_changed', { resource });
-                notifyClients(resource);
+                notifyClients(tableStatusUpdate ? 'table-status' : resource);
             }
         }
     });

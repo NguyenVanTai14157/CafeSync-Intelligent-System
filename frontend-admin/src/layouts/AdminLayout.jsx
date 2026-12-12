@@ -1,47 +1,35 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { App, Layout, ConfigProvider } from "antd";
 import '../cafe-theme.css';
 import Sidebar from "../components/Sidebar";
 import Header from "../components/Header";
-import axios from "axios";
-import API_URL from "../config";
+import { useQuery } from '@tanstack/react-query';
+import axiosClient from '../services/axiosClient';
 
 const { Content } = Layout;
 
 const AdminLayout = ({ children }) => {
   const { notification } = App.useApp();
   const [collapsed, setCollapsed] = useState(false);
-  const [prevPendingCount, setPrevPendingCount] = useState(0);
+  const previousCount = useRef(null);
+  const { data: pendingCount } = useQuery({
+    queryKey: ['pending-orders'],
+    queryFn: async ({ signal }) => (await axiosClient.get('/reports/pending-orders', { signal })).data.pendingOrdersCount,
+    refetchInterval: 60000,
+  });
 
-  // Polling for new orders to show notification
   useEffect(() => {
-    const checkNewOrders = async () => {
-      try {
-        const res = await axios.get(`${API_URL}/api/reports/stats`);
-        const currentCount = res.data.pendingOrdersCount;
-        
-        if (currentCount > prevPendingCount) {
-          notification.info({
-            title: "Có đơn hàng mới!",
-            description: `Bạn có ${currentCount} đơn hàng đang chờ pha chế.`,
-            placement: "topRight",
-            duration: 5,
-          });
-          // Play a subtle sound if possible or just visual
-        }
-        setPrevPendingCount(currentCount);
-      } catch (error) {
-        console.error("Notification polling error:", error);
-      }
-    };
-
-    const interval = setInterval(checkNewOrders, 10000); // Check every 10s
-    window.addEventListener('serverDataChanged', checkNewOrders);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('serverDataChanged', checkNewOrders);
-    };
-  }, [prevPendingCount, notification]);
+    if (typeof pendingCount !== 'number') return;
+    if (previousCount.current !== null && pendingCount > previousCount.current) {
+      notification.info({
+        title: 'Có đơn hàng mới!',
+        description: `Bạn có ${pendingCount} đơn hàng đang chờ pha chế.`,
+        placement: 'topRight',
+        duration: 5,
+      });
+    }
+    previousCount.current = pendingCount;
+  }, [pendingCount, notification]);
 
   return (
     <ConfigProvider theme={{ token: { colorPrimary: '#795c43', colorInfo: '#795c43', colorSuccess: '#587b68', colorText: '#302e2a', colorTextSecondary: '#827d73', colorBgLayout: '#f5f3ee', colorBorder: '#e5e0d7', borderRadius: 10, fontFamily: 'Inter, Segoe UI, system-ui, sans-serif' } }}>

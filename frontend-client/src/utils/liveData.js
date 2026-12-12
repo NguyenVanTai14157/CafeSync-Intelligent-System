@@ -48,7 +48,10 @@ export function installCache(client) {
 installCache(axios);
 const events = new EventSource(API_URL + '/api/events');
 events.onmessage = event => {
-  try { invalidateData(JSON.parse(event.data).resource); }
+  try {
+    const { resource } = JSON.parse(event.data);
+    if (resource !== 'payments') invalidateData(resource);
+  }
   catch { /* Ignore incomplete messages and reconnect automatically. */ }
 };
 

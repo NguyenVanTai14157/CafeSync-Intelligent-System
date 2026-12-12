@@ -1,9 +1,7 @@
-﻿import { useEffect } from 'react';
+﻿import { useState } from 'react';
 import { Card, Col, Row, Typography, Button } from 'antd';
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
-import { io } from 'socket.io-client';
 import API_URL from '../config';
 import { Bar, Doughnut } from 'react-chartjs-2';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, ArcElement, Tooltip, Legend } from 'chart.js';
@@ -28,7 +26,6 @@ const menuOptions = {
   }
 };
 export default function LiveOperationalCharts() {
-  const client = useQueryClient();
   const [period, setPeriod] = useState('7');
   const [dates, setDates] = useState({ from: '', to: '' });
   const [params, setParams] = useState({ days: 7 });
@@ -58,12 +55,6 @@ export default function LiveOperationalCharts() {
     </div>
     {rangeError && <Typography.Paragraph role="alert" type="danger">{rangeError}</Typography.Paragraph>}
   </>;
-  useEffect(() => {
-    const socket = io(API_URL);
-    const refresh = () => client.invalidateQueries({ queryKey: ['operations'] });
-    socket.on('new_order', refresh); socket.on('order_updated', refresh); socket.on('connect', refresh);
-    return () => socket.disconnect();
-  }, [client]);
   if (isPending) return <section style={{ marginTop: 28 }}>{controls}<Typography.Paragraph>Đang tải báo cáo vận hành...</Typography.Paragraph></section>;
   if (isError) return <section style={{ marginTop: 28 }}>{controls}Không tải được báo cáo. <Button onClick={() => refetch()}>Thử lại</Button></section>;
   const { customers, menu, tables } = data;

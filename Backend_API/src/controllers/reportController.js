@@ -1,6 +1,7 @@
 const Order = require("../models/Order");
 const Ingredient = require("../models/Ingredient");
 const revenueFilter = { $or: [{ paymentStatus: 'paid' }, { status: { $in: ['Hoàn thành', 'Đã thanh toán'] } }] };
+const pendingOrdersFilter = { paymentStatus: 'paid', status: 'Chờ pha chế' };
 
 function formatVNDate(date) {
   const vn = new Date(date.getTime() + 7 * 60 * 60 * 1000); // +7h
@@ -115,28 +116,43 @@ const getDashboardStats = async (req, res) => {
     startToday.setUTCHours(0, 0, 0, 0);
     startToday.setUTCHours(startToday.getUTCHours() - 7);
 
-    // Run parallel queries
-    const [totalRevenueData, todayOrders, pendingOrders, lowStockIngredients] = await Promise.all([
-      Order.find({ ...revenueFilter }),
-      Order.find({ createdAt: { $gte: startToday } }),
-      Order.find({ paymentStatus: 'paid', status: 'Chờ pha chế' }),
-      Ingredient.find({ $expr: { $lte: ["$quantity", "$minStock"] } })
+    const [total, today, pendingOrdersCount, lowStockCount] = await Promise.all([
+      Order.aggregate([
+        { $match: revenueFilter },
+        { $group: { _id: null, revenue: { $sum: '$totalPrice' } } }
+      ]),
+      Order.aggregate([
+        { $match: { createdAt: { $gte: startToday } } },
+        { $group: {
+          _id: null,
+          count: { $sum: 1 },
+          revenue: { $sum: { $cond: [{ $or: [
+            { $eq: ['$paymentStatus', 'paid'] },
+            { $in: ['$status', ['Hoàn thành', 'Đã thanh toán']] }
+          ] }, '$totalPrice', 0] } }
+        } }
+      ]),
+      Order.countDocuments(pendingOrdersFilter),
+      Ingredient.countDocuments({ $expr: { $lte: ['$quantity', '$minStock'] } })
     ]);
 
-    const totalRevenue = totalRevenueData.reduce((sum, o) => sum + (o.totalPrice || 0), 0);
-    const todayRevenue = todayOrders
-      .filter(o => (o.paymentStatus === "paid" || ["Hoàn thành", "Đã thanh toán"].includes(o.status)))
-      .reduce((sum, o) => sum + (o.totalPrice || 0), 0);
-
     res.json({
-      totalRevenue,
-      todayRevenue,
-      todayOrdersCount: todayOrders.length,
-      pendingOrdersCount: pendingOrders.length,
-      lowStockCount: lowStockIngredients.length
+      totalRevenue: total[0]?.revenue ?? 0,
+      todayRevenue: today[0]?.revenue ?? 0,
+      todayOrdersCount: today[0]?.count ?? 0,
+      pendingOrdersCount,
+      lowStockCount
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+};
+
+const getPendingOrderCount = async (req, res) => {
+  try {
+    res.json({ pendingOrdersCount: await Order.countDocuments(pendingOrdersFilter) });
+  } catch {
+    res.status(500).json({ message: 'Không thể đếm đơn chờ pha chế.' });
   }
 };
 
@@ -146,4 +162,5 @@ module.exports = {
   getMonthRevenue,
   getRevenueByDay,
   getDashboardStats,
+  getPendingOrderCount,
 };

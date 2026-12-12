@@ -2,6 +2,7 @@ import { useState } from "react";
 import { App, Form, Input, Button, Card, Typography } from "antd";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
+import { useQueryClient } from '@tanstack/react-query';
 import API_URL from "../config";
 
 const { Title } = Typography;
@@ -10,6 +11,7 @@ const LoginPage = () => {
   const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const onFinish = async (values) => {
     setLoading(true);
@@ -32,6 +34,7 @@ const LoginPage = () => {
       }
 
       // 🔐 lưu auth chuẩn hơn
+      queryClient.clear();
       localStorage.setItem("token", token);
       localStorage.setItem("user", JSON.stringify(user));
 

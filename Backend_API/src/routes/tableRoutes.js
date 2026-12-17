@@ -2,11 +2,22 @@ const express = require('express');
 const router = express.Router();
 const tableController = require('../controllers/tableController');
 const { requireStaff } = require('../middleware/auth.middleware');
+
+// Quản trị viên và quản lý được đổi cấu hình; nhân viên chỉ xem.
+const canConfigure = (req, res, next) => (
+  ['admin', 'manager', 'quanly'].includes(req.user?.role)
+    ? next()
+    : res.status(403).json({ message: 'Chỉ quản trị viên hoặc quản lý được thay đổi cấu hình này.' })
+);
 router.post('/scan', tableController.scanTable);
 router.post('/session', tableController.createCustomerSession);
 
 // Toàn bộ API quản lý bàn chỉ dành cho tài khoản nhân viên / quản trị (Staff / Admin)
 router.use(requireStaff);
+
+// Vị trí quán (xem: nhân viên; thay đổi: quản trị viên và quản lý)
+router.get('/location', tableController.getTableLocation);
+router.put('/location', canConfigure, tableController.updateTableLocation);
 
 // Lấy danh sách tất cả bàn
 router.get('/', tableController.getAllTables);

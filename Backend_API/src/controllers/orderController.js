@@ -3,6 +3,10 @@ const { isStaff, staffAuthError, nextStatus } = require('../utils/orderWorkflow'
 const { isValidTableNumber, verifyTableQrToken } = require('../utils/tableQr');
 const backupDocument = require('../services/backupDocument');
 const { performance } = require('node:perf_hooks');
+const { randomInt } = require('node:crypto');
+const { calculateRequirements, createOrderWithInventory, settleReservation } = require('../services/inventory');
+const tableGeofence = require('../services/tableGeofence');
+const closedPaymentStatuses = ['CANCELLED', 'EXPIRED'];
 const getPayOS = () => {
   const PayOS = require('@payos/node');
   return new PayOS(process.env.PAYOS_CLIENT_ID, process.env.PAYOS_API_KEY, process.env.PAYOS_CHECKSUM_KEY);
@@ -79,6 +83,10 @@ const createOrder = async (req, res) => {
           });
         }
 
+        // Đơn tại bàn chỉ nhận khi khách đang ở gần quán (khi quản trị viên đã lưu vị trí quán).
+        const location = await tableGeofence.checkTableLocation(req);
+        if (!location.ok) return res.status(403).json({ message: location.message, code: location.code });
+
         validatedTableNumber = normalizedTable;
         finalLocation = `Bàn ${validatedTableNumber}`;
       } else {
@@ -89,15 +97,6 @@ const createOrder = async (req, res) => {
 
     const paidPOS = paymentMethod === 'Tiền mặt' && isPOSOrder && req.body.paymentConfirmed === true;
     if (paidPOS && !isStaff(req)) return res.status(403).json({ message: 'Chỉ nhân viên được xác nhận thu tiền tại quầy' });
-
-    // Cập nhật trạng thái bàn nếu có chọn bàn
-    if (validatedTableNumber && paidPOS) {
-      const updatedTable = await Table.findOneAndUpdate({ tableNumber: validatedTableNumber }, { status: 'Đang phục vụ' }, { new: true });
-      const io = req.app.get('io');
-      if (io && updatedTable) {
-        io.emit('table_updated', updatedTable.toObject());
-      }
-    }
 
     const mongoose = require('mongoose');
     const sanitizedItems = Array.isArray(items) ? items.map(item => {
@@ -116,10 +115,12 @@ const createOrder = async (req, res) => {
       }
       return itemObj;
     }) : items;
+    const ingredients = await calculateRequirements(sanitizedItems);
 
     // --- TRƯỜNG HỢP 1: THANH TOÁN TIỀN MẶT ---
     if (paymentMethod === "Tiền mặt") {
-      const newOrder = await Order.create({
+      const expiresAt = !paidPOS && ingredients.length ? new Date(Date.now() + 15 * 60 * 1000) : undefined;
+      const newOrder = await createOrderWithInventory({
         orderID: finalOrderID,
         items: sanitizedItems,
         totalPrice,
@@ -127,20 +128,26 @@ const createOrder = async (req, res) => {
         tableNumber: validatedTableNumber,
         paymentMethod: "Tiền mặt",
         customerEmail: customerEmail || "Guest",
+        source: isPOSOrder ? 'pos' : 'customer',
         status: paidPOS ? 'Chờ pha chế' : 'Chờ thanh toán',
         paymentStatus: paidPOS ? 'paid' : 'pending',
         paidAt: paidPOS ? new Date() : undefined,
         createdAt: Date.now(),
-      });
+      }, ingredients, expiresAt);
 
       // Bắn tín hiệu socket.io cho Admin
       const io = req.app.get('io');
+      if (validatedTableNumber && paidPOS) {
+        const updatedTable = await Table.findOneAndUpdate({ tableNumber: validatedTableNumber }, { status: 'Đang phục vụ' }, { new: true });
+        if (io && updatedTable) io.emit('table_updated', updatedTable.toObject());
+      }
       if (io && paidPOS) io.emit('new_order', newOrder);
 
       return res.status(201).json(newOrder);
     }
 
     // --- TRƯỜNG HỢP 2: THANH TOÁN ONLINE (PAYOS) ---
+    let pendingOrder;
     try {
       const PayOS = require("@payos/node");
 
@@ -150,13 +157,15 @@ const createOrder = async (req, res) => {
         process.env.PAYOS_CHECKSUM_KEY
       );
 
-      const orderCode = Number(finalOrderID.replace(/[^0-9]/g, ""));
+      const orderCode = ingredients.length
+        ? 100_000_000_000_000 + randomInt(250_000_000_000_000)
+        : Number(finalOrderID.replace(/[^0-9]/g, ""));
 
       const requestHost = req.get('host') || '';
       const isLocalhost = requestHost.includes('localhost') || requestHost.includes('127.0.0.1');
 
       const FRONTEND_URL = isLocalhost 
-        ? (req.get('origin') || "http://localhost:3001")
+        ? (req.get('origin') || "http://localhost:4001")
         : (process.env.FRONTEND_URL || "https://cafe-sync-intelligent-system.vercel.app");
 
       const BACKEND_URL = isLocalhost
@@ -168,16 +177,13 @@ const createOrder = async (req, res) => {
         amount: totalPrice,
         description: `TT don ${finalOrderID.slice(-8)}`, // Viết tắt và chỉ lấy 8 số cuối của ID cho ngắn
         returnUrl: isPOSOrder
-          ? `${isLocalhost ? 'http://localhost:3000' : (process.env.ADMIN_FRONTEND_URL || 'https://cafe-sync-admin.vercel.app')}/pos`
+          ? `${isLocalhost ? 'http://localhost:4100' : (process.env.ADMIN_FRONTEND_URL || 'https://cafe-sync-admin.vercel.app')}/pos`
           : `${FRONTEND_URL}/track-order`,
         cancelUrl: `${BACKEND_URL}/api/orders/cancel/${finalOrderID}`,
       };
 
       const source = isPOSOrder ? 'pos' : 'customer';
-      const paymentLinkRes = await measurePaymentStep('create_payment_link', source,
-        () => payosInstance.createPaymentLink(paymentData));
-
-      const pendingOrder = await measurePaymentStep('save_pending_order', source, () => Order.create({
+      const orderData = {
         orderID: finalOrderID,
         items: sanitizedItems,
         totalPrice,
@@ -190,7 +196,25 @@ const createOrder = async (req, res) => {
         payosOrderCode: orderCode,
         source,
         createdAt: Date.now(),
-      }));
+      };
+      const savePendingOrder = () => measurePaymentStep('save_pending_order', source,
+        () => createOrderWithInventory(orderData, ingredients, expiresAt));
+      const expiresAt = ingredients.length ? new Date(Date.now() + 15 * 60 * 1000) : undefined;
+      if (expiresAt) {
+        paymentData.expiredAt = Math.floor(expiresAt.getTime() / 1000);
+        pendingOrder = await savePendingOrder();
+      }
+      if (pendingOrder) paymentData.cancelUrl = `${BACKEND_URL}/api/orders/cancel/${pendingOrder._id}`;
+      let paymentLinkRes;
+      try {
+        paymentLinkRes = await measurePaymentStep('create_payment_link', source,
+          () => payosInstance.createPaymentLink(paymentData));
+      } catch (error) {
+        // The link has not been delivered to a buyer. Preserve any payment already recorded.
+        if (pendingOrder) await cancelPendingPayment(pendingOrder);
+        throw error;
+      }
+      if (!pendingOrder) pendingOrder = await savePendingOrder();
 
       // Pending payments do not enter the preparation queue.
 
@@ -203,11 +227,13 @@ const createOrder = async (req, res) => {
       });
 
     } catch (payError) {
+      if (payError.status === 409) return res.status(409).json({ message: payError.message });
       console.error('Lỗi tạo đơn PayOS:', payError?.name, payError?.response?.status);
       return res.status(500).json({ message: "Lỗi kết nối cổng thanh toán!" });
     }
 
   } catch (err) {
+    if (err.status === 409) return res.status(409).json({ message: err.message });
     console.error("Lỗi tổng quát:", err);
     res.status(500).json({ message: err.message });
   }
@@ -225,7 +251,8 @@ const getOrders = async (req, res) => {
   try {
     const orders = await Order.find(paidOrdersFilter).sort({ createdAt: -1 });
     res.json(orders.map(order => {
-      const data = order.toObject ? order.toObject() : order;
+      const raw = order.toJSON ? order.toJSON() : (order.toObject ? order.toObject() : order);
+      const { inventory: _inventory, ...data } = raw;
       return { ...data, paymentStatus: 'paid' };
     }));
   } catch (err) {
@@ -420,15 +447,16 @@ const updateOrderStatus = async (req, res) => {
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
     if (!status || nextStatus(order) !== status) return res.status(409).json({ message: 'Đơn chưa thanh toán hoặc chuyển trạng thái không hợp lệ' });
-    const updated = await Order.findOneAndUpdate(
-      { _id: order._id, status: order.status, paymentStatus: 'paid' },
-      { $set: { status } }, { new: true }
-    );
+    const filter = { _id: order._id, status: order.status, paymentStatus: 'paid' };
+    const updated = status === 'Đang pha chế'
+      ? await settleReservation(order, filter, { status }, 'consumed')
+      : await Order.findOneAndUpdate(filter, { $set: { status } }, { new: true });
     if (!updated) return res.status(409).json({ message: 'Đơn đã được nhân viên khác cập nhật' });
     const io = req.app.get('io');
     if (io) io.emit('order_updated', updated);
     res.json(updated);
   } catch (err) {
+    if (err.status === 409) return res.status(409).json({ message: err.message });
     res.status(500).json({ message: err.message });
   }
 };
@@ -436,12 +464,29 @@ const updateOrderStatus = async (req, res) => {
 // 📌 6. Xóa đơn hàng
 const deleteOrder = async (req, res) => {
   try {
+    const order = await Order.findById(req.params.id);
+    if (order?.inventory?.state === 'reserved') {
+      const authError = staffAuthError(req);
+      if (authError) return res.status(authError.status).json({ message: authError.message });
+      if (order.paymentStatus === 'paid' || order.payosOrderCode) {
+        return res.status(409).json({ message: 'Đơn đang giữ nguyên liệu. Hãy xác nhận pha chế hoặc hủy thanh toán trước.' });
+      }
+      const cancelled = await cancelPendingPayment(order);
+      if (!cancelled) return res.status(409).json({ message: 'Đơn vừa được cập nhật.' });
+    }
     await Order.findByIdAndDelete(req.params.id);
     res.json({ message: "Đã xóa đơn hàng thành công" });
   } catch (err) {
+    if (err.status === 409) return res.status(409).json({ message: err.message });
     res.status(500).json({ message: err.message });
   }
 };
+
+function cancelPendingPayment(order) {
+  return settleReservation(order,
+    { _id: order._id, status: 'Chờ thanh toán', paymentStatus: { $ne: 'paid' } },
+    { status: 'Đã hủy' }, 'released');
+}
 
 // 📌 7. Hủy đơn khi khách nhấn Hủy trên PayOS
 const cancelOrder = async (req, res) => {
@@ -450,16 +495,30 @@ const cancelOrder = async (req, res) => {
     const requestHost = req.get('host') || '';
     const isLocalhost = requestHost.includes('localhost') || requestHost.includes('127.0.0.1');
     const FRONTEND_URL = isLocalhost 
-      ? "http://localhost:3001" 
+      ? "http://localhost:4001" 
       : (process.env.FRONTEND_URL || "https://cafe-sync-intelligent-system.vercel.app");
 
-    const cancelled = await Order.findOneAndUpdate(
-      { orderID: orderId, status: 'Chờ thanh toán', paymentStatus: { $ne: 'paid' } },
-      { $set: { status: 'Đã hủy' } }, { new: true }
-    );
+    const byId = /^[a-f\d]{24}$/i.test(orderId);
+    const filter = {
+      [byId ? '_id' : 'orderID']: orderId,
+      status: 'Chờ thanh toán', paymentStatus: { $ne: 'paid' }
+    };
+    const order = await Order.findOne(filter);
+    let cancelled;
+    if (order?.inventory?.state === 'reserved') {
+      if (order.payosOrderCode) {
+        const payment = await getPayOS().getPaymentLinkInformation(order.payosOrderCode);
+        if (payment.status === 'PAID') await releasePaidOrder(req, order.payosOrderCode, payment.amountPaid);
+        if (closedPaymentStatuses.includes(payment.status)) cancelled = await cancelPendingPayment(order);
+      } else {
+        cancelled = await cancelPendingPayment(order);
+      }
+    } else {
+      cancelled = await Order.findOneAndUpdate(filter, { $set: { status: 'Đã hủy' } }, { new: true });
+    }
     if (cancelled) req.app.get('io')?.emit('order_updated', cancelled);
-    const destination = cancelled?.source === 'pos'
-      ? `${isLocalhost ? 'http://localhost:3000' : (process.env.ADMIN_FRONTEND_URL || 'https://cafe-sync-admin.vercel.app')}/pos`
+    const destination = (cancelled || order)?.source === 'pos'
+      ? `${isLocalhost ? 'http://localhost:4100' : (process.env.ADMIN_FRONTEND_URL || 'https://cafe-sync-admin.vercel.app')}/pos`
       : `${FRONTEND_URL}/cart?status=cancelled`;
     res.redirect(destination);
   } catch (error) {
@@ -479,7 +538,11 @@ async function releasePaidOrder(req, orderCode, amount) {
     { _id: order._id, status: 'Chờ thanh toán', paymentStatus: { $ne: 'paid' } },
     { $set: { paymentStatus: 'paid', paidAt: new Date(), status: 'Chờ pha chế' } }, { new: true }
   );
-  if (!updated) return null;
+  if (!updated) {
+    // Một request khác (webhook/return URL) có thể vừa xác nhận đơn này: coi như đã thanh toán.
+    const current = await Order.findById(order._id);
+    return current?.paymentStatus === 'paid' ? current : null;
+  }
   req.paymentReleased = true;
   const io = req.app.get('io');
   if (updated.tableNumber) {
@@ -526,14 +589,20 @@ const posPaymentStatus = async (req, res) => {
     const order = await Order.findById(req.params.id);
     if (!order || !order.payosOrderCode) return res.status(404).json({ message: 'Không tìm thấy thanh toán QR.' });
     if (order.paymentStatus === 'paid') return res.json({ status: 'PAID' });
+    if (order.status === 'Đã hủy') return res.json({ status: 'CANCELLED' });
     if (req.body?.localOnly === true) return res.json({ status: 'PENDING' });
     const payment = await getPayOS().getPaymentLinkInformation(order.payosOrderCode);
     if (payment.status === 'PAID') {
       const paid = await releasePaidOrder(req, order.payosOrderCode, payment.amountPaid);
       if (!paid) return res.status(409).json({ message: 'Không thể xác nhận đơn.' });
     }
+    if (closedPaymentStatuses.includes(payment.status) && order.inventory?.state === 'reserved') {
+      const cancelled = await cancelPendingPayment(order);
+      if (cancelled) req.app.get('io')?.emit('order_updated', cancelled);
+    }
     return res.json({ status: payment.status });
-  } catch {
+  } catch (err) {
+    if (err?.name === 'CastError') return res.status(404).json({ message: 'Không tìm thấy thanh toán QR.' });
     return res.status(502).json({ message: 'Không kiểm tra được PayOS. Vui lòng thử lại.' });
   }
 };
@@ -547,7 +616,7 @@ const cancelPosPayment = async (req, res) => {
       return res.status(404).json({ message: 'Không tìm thấy thanh toán QR tại quầy.' });
     }
     if (order.paymentStatus === 'paid') return res.json({ status: 'PAID' });
-    await backupDocument(Order, order, ['status', 'paymentStatus', 'paidAt']);
+    await backupDocument(Order, order, ['status', 'paymentStatus', 'paidAt', 'inventory']);
     const payos = getPayOS();
     let payment = await payos.getPaymentLinkInformation(order.payosOrderCode);
     if (payment.status !== 'PAID') {
@@ -569,10 +638,7 @@ const cancelPosPayment = async (req, res) => {
       return res.status(409).json({ message: 'PayOS chưa xác nhận hủy. Vui lòng thử lại.' });
     }
     if (order.status !== 'Đã hủy') {
-      const cancelled = await Order.findOneAndUpdate(
-        { _id: order._id, status: 'Chờ thanh toán', paymentStatus: { $ne: 'paid' } },
-        { $set: { status: 'Đã hủy' } }, { new: true }
-      );
+      const cancelled = await cancelPendingPayment(order);
       if (!cancelled) {
         const current = await Order.findById(order._id);
         if (current?.paymentStatus === 'paid') return res.json({ status: 'PAID' });
@@ -580,10 +646,46 @@ const cancelPosPayment = async (req, res) => {
       }
     }
     return res.json({ status: payment.status });
-  } catch {
+  } catch (err) {
+    if (err?.name === 'CastError') return res.status(404).json({ message: 'Không tìm thấy thanh toán QR tại quầy.' });
     return res.status(502).json({ message: 'Chưa xác nhận được việc hủy thanh toán. Vui lòng thử lại.' });
   }
 };
+
+async function reconcileExpiredReservations(app) {
+  const orders = await Order.find({
+    'inventory.state': 'reserved',
+    'inventory.expiresAt': { $lte: new Date() },
+    status: 'Chờ thanh toán'
+  }).sort('inventory.expiresAt').limit(10);
+  let changed = false;
+  for (const order of orders) {
+    try {
+      if (!order.payosOrderCode) {
+        const cancelled = await cancelPendingPayment(order);
+        if (cancelled) {
+          changed = true;
+          app.get('io')?.emit('order_updated', cancelled);
+        }
+        continue;
+      }
+      const payment = await getPayOS().getPaymentLinkInformation(order.payosOrderCode);
+      if (payment.status === 'PAID') {
+        const paid = await releasePaidOrder({ app }, order.payosOrderCode, payment.amountPaid);
+        if (paid) changed = true;
+      } else if (closedPaymentStatuses.includes(payment.status)) {
+        const cancelled = await cancelPendingPayment(order);
+        if (cancelled) {
+          changed = true;
+          app.get('io')?.emit('order_updated', cancelled);
+        }
+      }
+    } catch (error) {
+      console.warn('Không đối soát được giữ kho PayOS, sẽ thử lại.', error?.code);
+    }
+  }
+  return changed;
+}
 
 // Cash orders created on the customer website can be released after staff collect money.
 const confirmCashPayment = async (req, res) => {
@@ -623,4 +725,5 @@ module.exports = {
   posPaymentStatus,
   cancelPosPayment,
   confirmCashPayment,
+  reconcileExpiredReservations,
 };

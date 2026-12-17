@@ -28,7 +28,7 @@ const LoginPage = () => {
       if (user.role === "customer") {
         message.info("Tài khoản khách hàng. Đang chuyển sang trang Khách hàng...");
         setTimeout(() => {
-          window.location.href = "http://localhost:3001";
+          window.location.href = "http://localhost:4001";
         }, 1000);
         return;
       }

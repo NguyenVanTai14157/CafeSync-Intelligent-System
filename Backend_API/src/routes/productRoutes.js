@@ -11,8 +11,9 @@ const {
 } = require('../controllers/productController');
 
 const upload = require('../config/upload');
+const { requireStaff } = require('../middleware/auth.middleware');
 // upload nhiều ảnh
-router.post('/upload', upload.array('images', 10), (req, res) => {
+router.post('/upload', requireStaff, upload.array('images', 10), (req, res) => {
     const imageUrls = req.files.map(file => file.filename); // chỉ lấy tên file
     res.json({
         imageUrls
@@ -28,12 +29,12 @@ router.get('/recommendations', getRecommendations);
 router.get('/:id', getProductById);
 
 // Thêm sản phẩm
-router.post('/', createProduct);
+router.post('/', requireStaff, createProduct);
 
 // Xóa sản phẩm
-router.delete('/:id', deleteProduct);
+router.delete('/:id', requireStaff, deleteProduct);
 
 // Update sản phẩm
-router.put('/:id', updateProduct);
+router.put('/:id', requireStaff, updateProduct);
 
 module.exports = router;

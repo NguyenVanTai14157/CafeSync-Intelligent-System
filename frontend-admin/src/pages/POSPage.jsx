@@ -233,7 +233,9 @@ const POSPage = () => {
           setQrPayment({ ...data, cart: JSON.stringify(cart), amount: totalPrice });
         }
       })
-      .catch(error => message.error(error.response?.data?.message || "Đặt món thất bại!"))
+      .catch(error => {
+        message.error(error.response?.data?.message || "Đặt món thất bại!");
+      })
       .finally(() => setSubmitting(false));
   };
 
@@ -285,6 +287,7 @@ const POSPage = () => {
                       }
                       onClick={() => {
                         optionForm.resetFields();
+                        optionForm.setFieldValue('size', product.sizes?.includes('S') ? 'S' : product.sizes?.[0]);
                         setOptionModal({ open: true, product, editMode: false });
                       }}
                     >
@@ -441,12 +444,14 @@ const POSPage = () => {
         centered
         forceRender
       >
-        <Form form={optionForm} layout="vertical" initialValues={{ sugar: "100%", ice: "100%", size: "S" }} style={{ marginTop: 24 }}>
+        <Form form={optionForm} layout="vertical" initialValues={{ sugar: "100%", ice: "100%" }} style={{ marginTop: 24 }}>
           <Row gutter={16}>
             <Col span={24}>
-              <Form.Item name="size" label={<Text strong>Kích cỡ (Size)</Text>} rules={[{ required: true }]}>
-                <Select size="large" style={{ width: '100%' }} options={optionModal.product?.sizes?.map(s => ({ label: `Size ${s} (+${getSizeExtraPrice(s).toLocaleString()}đ)`, value: s }))} />
-              </Form.Item>
+              {!!optionModal.product?.sizes?.length && (
+                <Form.Item name="size" label={<Text strong>Kích cỡ (Size)</Text>} rules={[{ required: true }]}>
+                  <Select size="large" style={{ width: '100%' }} options={optionModal.product.sizes.map(s => ({ label: `Size ${s} (+${getSizeExtraPrice(s).toLocaleString()}đ)`, value: s }))} />
+                </Form.Item>
+              )}
             </Col>
             <Col span={12}>
               <Form.Item name="sugar" label={<Text strong>Mức đường</Text>}>

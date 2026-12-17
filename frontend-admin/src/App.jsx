@@ -7,6 +7,7 @@ import WelcomePage from "./pages/WelcomePage";
 import AdminLayout from "./layouts/AdminLayout";
 import CategoryPage from "./pages/CategoryPage";
 import ProductPage from "./pages/ProductPage";
+import IngredientPage from "./pages/IngredientPage";
 import UserManagementPage from "./pages/User";
 import OrderManagementPage from "./pages/OrderManagementPage";
 import RevenueReportPage from "./pages/RevenueReportPage";
@@ -28,9 +29,10 @@ const queryClient = new QueryClient({
 });
 
 const affectedQueries = {
-  orders: [['orders'], ['dashboard-orders'], ['pending-orders'], ['dashboard', 'operations'], ['operations']],
+  orders: [['orders'], ['dashboard-orders'], ['pending-orders'], ['dashboard', 'operations'], ['operations'], ['ingredients']],
   users: [['dashboard', 'admin']],
   products: [['products'], ['operations']],
+  ingredients: [['ingredients'], ['ingredient-receipts']],
   categories: [['products'], ['operations']],
   toppings: [['products']],
   tables: [['tables'], ['operations']],
@@ -119,6 +121,7 @@ function App() {
                     <Route path="/CategoryPage" element={<RequireAdmin><CategoryPage /></RequireAdmin>} />
                     <Route path="/users" element={<RequireAdmin><UserManagementPage /></RequireAdmin>} />
                     <Route path="/products" element={<RequireAdmin><ProductPage /></RequireAdmin>} />
+                    <Route path="/ingredients" element={<RequireAdmin><IngredientPage /></RequireAdmin>} />
                     <Route path="/reports" element={<RequireAdmin><RevenueReportPage /></RequireAdmin>} />
                   </Routes>
                 </AdminLayout>

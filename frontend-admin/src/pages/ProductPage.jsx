@@ -25,6 +25,7 @@ import {
 import API_URL from "../config";
 import axiosClient from '../services/axiosClient';
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import ProductRecipeFields, { recipeSizes } from "../components/ProductRecipeFields";
 
 const { Title, Text } = Typography;
 
@@ -45,8 +46,10 @@ const ProductPage = () => {
   const revision = useDataRevision('catalog');
   const { message, modal } = App.useApp();
   const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form] = Form.useForm();
+  const selectedSizes = Form.useWatch("sizes", form);
   const [fileList, setFileList] = useState([]);
   const [categories, setCategories] = useState([]);
   const [toppings, setToppings] = useState([]);
@@ -59,6 +62,11 @@ const ProductPage = () => {
     queryFn: () => getProducts(),
   });
   const products = productsRes?.data || [];
+  const { data: ingredients = [], isFetching: loadingStock, isError: stockError } = useQuery({
+    queryKey: ["ingredients"],
+    queryFn: async () => (await axiosClient.get("/ingredients")).data,
+    enabled: open,
+  });
 
   useEffect(() => {
     getCategories().then(res => setCategories(Array.isArray(res) ? res : []));
@@ -70,6 +78,8 @@ const ProductPage = () => {
   const openModal = (item = null) => {
     setEditing(item);
     setOpen(true);
+    form.resetFields();
+    setFileList([]);
 
     if (item) {
       form.setFieldsValue({
@@ -77,9 +87,6 @@ const ProductPage = () => {
         category: item.category?._id || item.category,
         toppings: (item.toppings || []).map(t => t._id)
       });
-    } else {
-      form.resetFields();
-      setFileList([]);
     }
   };
 
@@ -97,30 +104,67 @@ const ProductPage = () => {
 
   // SUBMIT
   const handleOk = async () => {
+    if (saving) return;
     const values = await form.validateFields();
-
-    let imageUrls = [];
-
-    if (fileList.length > 0) {
-      imageUrls = await handleUpload();
+    if (values.sizes?.length) {
+      const cleanedSizes = values.sizes.map(s => (typeof s === "string" ? s.trim() : ""));
+      if (cleanedSizes.some(s => !s) || new Set(cleanedSizes).size !== cleanedSizes.length) {
+        form.setFields([{ name: "sizes", errors: ["Danh sách size không hợp lệ hoặc bị trùng."] }]);
+        return;
+      }
+      values.sizes = cleanedSizes;
     }
-
-    const payload = {
-      ...values,
-      image: imageUrls[0] || editing?.image,
-    };
-
-    if (editing) {
-      await updateProduct(editing._id, payload);
-      message.success("Cập nhật món thành công");
+    const sizes = recipeSizes(values.sizes);
+    const recipes = (values.recipes || []).filter(recipe => sizes.includes(recipe.size));
+    if (!editing || editing.recipes?.length || recipes.some(recipe => recipe.ingredients.length)) {
+      const valid = sizes.every(size => {
+        const rows = recipes.find(recipe => recipe.size === size)?.ingredients;
+        if (!rows?.length) return false;
+        const ids = new Set();
+        return rows.every(row => {
+          if (!row.ingredient || ids.has(row.ingredient)) return false;
+          ids.add(row.ingredient);
+          return Number.isFinite(row.amount) && row.amount >= 0.000001 && Number(row.amount.toFixed(6)) === row.amount;
+        });
+      });
+      if (!valid) {
+        form.setFields([{ name: "recipes", errors: ["Mỗi size cần ít nhất một nguyên liệu và lượng dùng lớn hơn 0."] }]);
+        return;
+      }
+      values.recipes = recipes;
     } else {
-      await createProduct(payload);
-      message.success("Thêm món thành công");
+      delete values.recipes;
     }
 
-    setOpen(false);
-    rqClient.invalidateQueries({ queryKey: ["products"] });
-    rqClient.invalidateQueries({ queryKey: ["dashboard"] });
+    setSaving(true);
+    try {
+      let imageUrls = [];
+
+      if (fileList.length > 0) {
+        imageUrls = await handleUpload();
+      }
+
+      const payload = {
+        ...values,
+        image: imageUrls[0] || editing?.image,
+      };
+
+      if (editing) {
+        await updateProduct(editing._id, payload);
+        message.success("Cập nhật món thành công");
+      } else {
+        await createProduct(payload);
+        message.success("Thêm món thành công");
+      }
+
+      setOpen(false);
+      rqClient.invalidateQueries({ queryKey: ["products"] });
+      rqClient.invalidateQueries({ queryKey: ["dashboard"] });
+    } catch (error) {
+      message.error(error.response?.data?.message || "Không lưu được món.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   // DELETE
@@ -151,19 +195,35 @@ const ProductPage = () => {
           borderRadius: 12, 
           overflow: 'hidden',
           boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-          border: '2px solid #fff' 
+          border: '2px solid #fff',
+          background: '#f8fafc',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: 10,
+          color: '#94a3b8',
+          textAlign: 'center'
         }}>
-          <img
-            src={`${API_URL}/images/${img}`}
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-          />
+          {img ? (
+            <img
+              src={`${API_URL}/images/${img}`}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          ) : "Chưa có ảnh"}
         </div>
       ),
     },
     { 
       title: "Tên món", 
       dataIndex: "name",
-      render: (text) => <Text strong style={{ fontSize: 15 }}>{text}</Text>
+      render: (text, product) => (
+        <div>
+          <Text strong style={{ fontSize: 15 }}>{text}</Text>
+          {!product.recipes?.length && (
+            <Text type="warning" style={{ display: "block" }}>Chưa có công thức</Text>
+          )}
+        </div>
+      )
     },
     { 
       title: "Giá bán", 
@@ -280,6 +340,9 @@ const ProductPage = () => {
         open={open}
         onCancel={() => setOpen(false)}
         onOk={handleOk}
+        confirmLoading={saving}
+        centered
+        styles={{ body: { maxHeight: "75vh", overflowY: "auto" } }}
         title={editing ? "Sửa món" : "Thêm món"}
       >
         <Form form={form} layout="vertical">
@@ -325,6 +388,14 @@ const ProductPage = () => {
               ]}
             />
           </Form.Item>
+
+          <Form.Item name="recipes" label="Công thức nguyên liệu mỗi ly" required={!editing || Boolean(editing.recipes?.length)}>
+            <ProductRecipeFields sizes={selectedSizes} ingredients={ingredients} />
+          </Form.Item>
+          {stockError && <Text type="danger">Không tải được kho nguyên liệu.</Text>}
+          {!loadingStock && !stockError && !ingredients.length && (
+            <Text type="secondary">Thêm nguyên liệu ở mục Nguyên vật liệu trong menu để lập công thức.</Text>
+          )}
 
           <Form.Item name="toppings" label="Topping">
             <Select

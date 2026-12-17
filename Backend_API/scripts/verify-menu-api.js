@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const menu = require('./menu-data');
 
 async function get(route) {
-  const response = await fetch(`http://localhost:5000/api/${route}`, { signal: AbortSignal.timeout(15000) });
+  const response = await fetch(`http://localhost:5100/api/${route}`, { signal: AbortSignal.timeout(15000) });
   assert.equal(response.status, 200, route);
   return response.json();
 }

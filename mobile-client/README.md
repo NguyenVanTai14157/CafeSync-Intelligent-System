@@ -69,10 +69,10 @@ tạo file `.env` từ `.env.example`:
 
 ```env
 # Điện thoại thật: IPv4 Wi-Fi của laptop
-EXPO_PUBLIC_API_URL=http://192.168.1.10:5000
+EXPO_PUBLIC_API_URL=http://192.168.1.10:5100
 
 # Android emulator có thể dùng địa chỉ máy host này
-# EXPO_PUBLIC_API_URL=http://10.0.2.2:5000
+# EXPO_PUBLIC_API_URL=http://10.0.2.2:5100
 ```
 
 Sau khi đổi `.env`, trong thư mục `mobile-client` khởi động lại Metro bằng

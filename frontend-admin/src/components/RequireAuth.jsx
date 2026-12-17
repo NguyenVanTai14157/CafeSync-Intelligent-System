@@ -10,11 +10,11 @@ const RequireAuth = ({ children }) => {
 
   const user = JSON.parse(userStr);
   
-  // NẾU ĐÃ LỠ ĐĂNG NHẬP VỚI ROLE CUSTOMER -> XÓA TOKEN VÀ ĐÁ SANG PORT 3001 LUN
+  // NẾU ĐÃ LỠ ĐĂNG NHẬP VỚI ROLE CUSTOMER -> XÓA TOKEN VÀ ĐÁ SANG PORT 4001 LUN
   if (user.role === "customer") {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
-    window.location.href = "http://localhost:3001";
+    window.location.href = "http://localhost:4001";
     return null;
   }
 

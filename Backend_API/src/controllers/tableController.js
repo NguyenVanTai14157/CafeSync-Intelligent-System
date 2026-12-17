@@ -3,6 +3,9 @@ const { createTableQrToken, isValidTableNumber } = require('../utils/tableQr');
 const { verifyTableQrToken } = require('../utils/tableQr');
 const { changeTable, publicTable } = require('../services/tableOccupancy');
 const { scanWithSession, createSessionToken } = require('../services/tableSession');
+const Setting = require('../models/Setting');
+const backupDocument = require('../services/backupDocument');
+const tableGeofence = require('../services/tableGeofence');
 
 exports.createCustomerSession = (req, res) => {
   try { res.json({ sessionToken: createSessionToken() }); }
@@ -11,6 +14,8 @@ exports.createCustomerSession = (req, res) => {
 
 exports.scanTable = async (req, res) => {
   try {
+    const location = await tableGeofence.checkTableLocation(req);
+    if (!location.ok) return res.status(403).json({ message: location.message, code: location.code });
     const verified = verifyTableQrToken(req.body.tableToken);
     if (!verified.valid || verified.tableNumber !== Number(req.body.tableNumber)) {
       return res.status(400).json({ message: 'Mã QR bàn không hợp lệ.' });
@@ -133,3 +138,40 @@ exports.deleteAllTables = async (req, res) => {
         res.status(500).json({ message: err.message });
     }
 }
+
+// Vị trí quán: quản trị viên nhập sẵn kinh độ, vĩ độ và bán kính; khi bật, chỉ khách đang ở trong bán kính mới quét và đặt món tại bàn được.
+async function locationState() {
+  const stored = await tableGeofence.getStored();
+  return {
+    enabled: Boolean(stored?.enabled), lat: stored?.lat ?? null, lng: stored?.lng ?? null,
+    radius: stored?.radius ?? tableGeofence.DEFAULT_RADIUS,
+    minRadius: tableGeofence.MIN_RADIUS, maxRadius: tableGeofence.MAX_RADIUS
+  };
+}
+
+exports.getTableLocation = async (_req, res) => {
+  try { res.json(await locationState()); }
+  catch { res.status(500).json({ message: 'Không tải được vị trí của quán.' }); }
+};
+
+// Trường nào không gửi lên thì giữ giá trị đã lưu, nên có thể chỉ bật/tắt hoặc chỉ đổi tọa độ.
+exports.updateTableLocation = async (req, res) => {
+  try {
+    const stored = await tableGeofence.getStored();
+    const body = req.body || {};
+    const config = tableGeofence.cleanConfig({
+      lat: body.lat ?? stored?.lat,
+      lng: body.lng ?? stored?.lng,
+      radius: body.radius ?? stored?.radius,
+      enabled: body.enabled ?? stored?.enabled ?? true
+    });
+    if (!config) {
+      return res.status(400).json({ message: `Vĩ độ (-90 đến 90), kinh độ (-180 đến 180) hoặc bán kính (${tableGeofence.MIN_RADIUS} đến ${tableGeofence.MAX_RADIUS} m) không hợp lệ.` });
+    }
+    const existing = await Setting.findOne({ key: tableGeofence.SETTING_KEY });
+    if (existing) await backupDocument(Setting, existing, ['value']);
+    await Setting.updateOne({ key: tableGeofence.SETTING_KEY }, { $set: { value: config } }, { upsert: true });
+    tableGeofence.resetCache();
+    res.json(await locationState());
+  } catch { res.status(500).json({ message: 'Không lưu được vị trí của quán.' }); }
+};

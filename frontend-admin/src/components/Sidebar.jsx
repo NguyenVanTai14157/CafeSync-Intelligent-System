@@ -39,6 +39,7 @@ const Sidebar = ({ collapsed }) => {
         { key: "/orders", icon: <FileTextOutlined />, label: "Đơn hàng", onClick: () => navigate("/orders") },
         { key: "/CategoryPage", icon: <AppstoreOutlined />, label: "Danh mục", onClick: () => navigate("/CategoryPage") },
         { key: "/products", icon: <CoffeeOutlined />, label: "Sản phẩm", onClick: () => navigate("/products") },
+        { key: "/ingredients", label: "Nguyên vật liệu", onClick: () => navigate("/ingredients") },
         { key: "/tables", icon: <AppstoreOutlined />, label: "Bàn & QR", onClick: () => navigate("/tables") },
         { key: "/users", icon: <UserOutlined />, label: "Nhân sự", onClick: () => navigate("/users") },
       ]},
@@ -78,7 +79,7 @@ const Sidebar = ({ collapsed }) => {
         bottom: 0,
         background: "linear-gradient(180deg, #001529 0%, #000c17 100%)",
         boxShadow: "4px 0 24px rgba(0,0,0,0.15)",
-        zIndex: 1001,
+        zIndex: 101,
       }}
     >
       <div style={{ 

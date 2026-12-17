@@ -12,7 +12,7 @@ module.exports = async function backupDocument(model, document, fields) {
   const file = path.join(directory, randomUUID() + '.json');
   const snapshot = {
     database: model.db.name, cluster: model.db.host, collection, document: data,
-    restore: 'Read with BSON EJSON.parse. Review current document by _id and concurrent changes, then restore only these fields with $set: ' + fields.join(', ')
+    restore: 'Read with BSON EJSON.parse. Review current document by _id and concurrent changes. Restore the following fields with $set when present in the snapshot and $unset when absent: ' + fields.join(', ')
   };
   await fs.writeFile(file, EJSON.stringify(snapshot, { relaxed: false }), { flag: 'wx' });
   const verified = EJSON.parse(await fs.readFile(file, 'utf8'));

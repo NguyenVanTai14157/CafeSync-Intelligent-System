@@ -4,6 +4,7 @@ const Product = require('../models/Product');
 const Order = require('../models/Order');
 const Topping = require('../models/Topping');
 const mongoose = require('mongoose');
+const { validateRecipes } = require('../services/inventory');
 const toppingPopulation = { path: 'toppings', match: { status: 'active' } };
 
 async function validateToppings(data) {
@@ -45,7 +46,10 @@ const createProduct = async (req, res) => {
     const data = req.body;
 
     try {
-      for (const item of (Array.isArray(data) ? data : [data])) await validateToppings(item);
+      for (const item of (Array.isArray(data) ? data : [data])) {
+        await validateRecipes(item.recipes, item.sizes);
+        await validateToppings(item);
+      }
     } catch (error) {
       return res.status(400).json({ message: error.message });
     }
@@ -71,6 +75,20 @@ const updateProduct = async (req, res) => {
     }
     try {
       await validateToppings(req.body);
+      if (Object.hasOwn(req.body, 'recipes') || Object.hasOwn(req.body, 'sizes')) {
+        if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+          return res.status(400).json({ message: 'ID sản phẩm không hợp lệ' });
+        }
+        const current = await Product.findById(req.params.id).select('sizes recipes').lean();
+        if (!current) return res.status(404).json({ message: 'Không tìm thấy sản phẩm' });
+        const sizes = Object.hasOwn(req.body, 'sizes') ? req.body.sizes : current.sizes;
+        const recipes = Object.hasOwn(req.body, 'recipes') ? req.body.recipes : current.recipes;
+        if (Object.hasOwn(req.body, 'recipes') || recipes?.length) {
+          await validateRecipes(recipes, sizes);
+        } else if (sizes === null || (sizes !== undefined && (!Array.isArray(sizes) || sizes.some(size => typeof size !== 'string' || !size.trim()) || new Set(sizes).size !== sizes.length))) {
+          return res.status(400).json({ message: 'Danh sách size không hợp lệ.' });
+        }
+      }
     } catch (error) {
       return res.status(400).json({ message: error.message });
     }

@@ -170,7 +170,7 @@ const Detail = () => {
         <div className="cafe-detail-page">
             <div className="cafe-detail-hero">
                 <img
-                    src={`${API_URL}/images/${product.image}`}
+                    src={product.image ? `${API_URL}/images/${product.image}` : '/fallback-product.svg'}
                     className="cafe-detail-image"
                     alt={product.name}
                     onError={(e) => {

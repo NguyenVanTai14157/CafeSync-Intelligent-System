@@ -21,7 +21,7 @@ function localClientAvailable(origin) {
 async function resolveOAuthFrontend(req, env = process.env, probe = localClientAvailable) {
   const configured = (env.FRONTEND_URL || '').replace(/\/+$/, '');
   const localRequest = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.get('host') || '');
-  const primary = 'http://localhost:3001';
+  const primary = 'http://localhost:4001';
   const legacy = 'http://localhost:5173';
   // Production and explicitly configured remote frontends never probe local ports.
   if (!localRequest || env.NODE_ENV === 'production') {

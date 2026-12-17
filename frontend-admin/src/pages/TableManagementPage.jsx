@@ -4,6 +4,7 @@ import axios from 'axios';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import API_URL from '../config';
+import TableLocationSettings from '../components/TableLocationSettings';
 import { io } from "socket.io-client";
 import { App, Modal, Form, InputNumber, Button, Space } from "antd";
 import { 
@@ -117,7 +118,7 @@ const TableManagementPage = () => {
     }
   };
 
-  const clientBaseUrl = window.location.hostname === 'localhost' ? 'http://localhost:3001' : 'https://cafe-sync-intelligent-system.vercel.app';
+  const clientBaseUrl = window.location.hostname === 'localhost' ? 'http://localhost:4001' : 'https://cafe-sync-intelligent-system.vercel.app';
 
   useEffect(() => {
     if (error) message.error(error.response?.data?.message || error.message);
@@ -455,6 +456,8 @@ const TableManagementPage = () => {
           </Form.Item>
         </Form>
       </Modal>
+
+      <TableLocationSettings />
 
       {/* ── Stat Row ── */}
       <div className="no-print" style={{ display: 'flex', gap: 16, marginBottom: 32, flexWrap: 'wrap' }}>

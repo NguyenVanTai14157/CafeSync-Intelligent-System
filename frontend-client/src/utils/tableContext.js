@@ -1,5 +1,6 @@
 import axios from 'axios';
 import API_URL from '../config';
+import { withLocation } from './geoRetry';
 import { showConfirm } from './toast';
 
 export const MIN_TABLE = 1;
@@ -115,11 +116,11 @@ async function acceptScannedTable(params) {
     if (!sessionToken) sessionToken = await createTableSession();
     let response;
     try {
-      response = await axios.post(API_URL + '/api/tables/scan', { tableNumber, tableToken, sessionToken });
+      response = await withLocation(geo => axios.post(API_URL + '/api/tables/scan', { tableNumber, tableToken, sessionToken, ...(geo && { geo }) }));
     } catch (error) {
       if (error.response?.data?.code !== 'TABLE_SESSION_EXPIRED') throw error;
       sessionToken = await createTableSession();
-      response = await axios.post(API_URL + '/api/tables/scan', { tableNumber, tableToken, sessionToken });
+      response = await withLocation(geo => axios.post(API_URL + '/api/tables/scan', { tableNumber, tableToken, sessionToken, ...(geo && { geo }) }));
     }
     localStorage.setItem('tableSessionToken', response.data.sessionToken);
     setTableContext(tableNumber, tableToken);

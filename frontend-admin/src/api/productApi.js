@@ -6,26 +6,22 @@ export const getProductsByCategory = async (categoryId) => {
   return res.data;
 };
 
-import axios from "axios";
-
-import API_URL from "../config";
-
-const API = `${API_URL}/api/products`;
-
 // lấy danh sách món
-export const getProducts = () => axios.get(API);
+export const getProducts = () => axiosClient.get("/products");
 
 // thêm món
-export const createProduct = (data) => axios.post(API, data);
+export const createProduct = (data) => axiosClient.post("/products", data);
 
 // update món
 export const updateProduct = (id, data) =>
-  axios.put(`${API}/${id}`, data);
+  axiosClient.put(`/products/${id}`, data);
 
 // xóa món
 export const deleteProduct = (id) =>
-  axios.delete(`${API}/${id}`);
+  axiosClient.delete(`/products/${id}`);
 
 // upload ảnh
 export const uploadImages = (formData) =>
-  axios.post(`${API}/upload`, formData);
+  axiosClient.post("/products/upload", formData, {
+    headers: { "Content-Type": undefined },
+  });

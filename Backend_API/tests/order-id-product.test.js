@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 
 const Order = require('../src/models/Order');
+const Product = require('../src/models/Product');
 const orderController = require('../src/controllers/orderController');
 const { getTimeSlotPopularRecommendations } = require('../src/services/recommendationService');
 const { buildUserPreferenceVector } = require('../src/services/contentBasedService');
@@ -43,8 +44,10 @@ describe('Xác thực id_product xuyên suốt từ Client -> Backend -> Layer 1
   const origOrderFindById = Order.findById;
   const origOrderFindOne = Order.findOne;
   const origOrderAggregate = Order.aggregate;
+  const origProductFind = Product.find;
 
   beforeEach(() => {
+    Product.find = () => ({ select: () => ({ lean: async () => [] }) });
     Order.create = origOrderCreate;
     Order.findById = origOrderFindById;
     Order.findOne = origOrderFindOne;
@@ -52,6 +55,7 @@ describe('Xác thực id_product xuyên suốt từ Client -> Backend -> Layer 1
   });
 
   afterEach(() => {
+    Product.find = origProductFind;
     Order.create = origOrderCreate;
     Order.findById = origOrderFindById;
     Order.findOne = origOrderFindOne;

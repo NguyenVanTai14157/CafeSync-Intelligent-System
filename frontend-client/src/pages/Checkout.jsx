@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Swal from 'sweetalert2';
 import API_URL from '../config';
+import { withLocation } from '../utils/geoRetry';
 import '../assets/css/style.css';
 import PageHeader from '../components/PageHeader';
 import PriceDisplay from '../components/PriceDisplay';
-import { getTableContext } from '../utils/tableContext';
+import { getTableContext, clearTableContext } from '../utils/tableContext';
 
 const Checkout = () => {
     const [tableContext, setTableContextState] = useState(() => getTableContext());
@@ -89,7 +90,7 @@ const Checkout = () => {
                 didOpen: () => { Swal.showLoading(); }
             });
 
-            const response = await axios.post(`${API_URL}/api/orders`, orderData);
+            const response = await withLocation(geo => axios.post(`${API_URL}/api/orders`, geo ? { ...orderData, geo } : orderData));
             const dbOrderId = response.data._id || (response.data.order && response.data.order._id);
 
             if (dbOrderId) {
@@ -146,7 +147,7 @@ const Checkout = () => {
                                     <div className="rounded-circle d-flex align-items-center justify-content-center" style={{ width: '40px', height: '40px', background: 'var(--cafe-surface)', color: 'var(--cafe-caramel)' }}>
                                         <i className="bi bi-geo-alt-fill"></i>
                                     </div>
-                                    <div>
+                                    <div className="flex-grow-1">
                                         <div className="fw-bold" style={{ color: 'var(--cafe-brown-dark)' }}>
                                             Phục vụ tại Bàn {tableContext.tableNumber}
                                         </div>
@@ -155,6 +156,15 @@ const Checkout = () => {
                                                 ? "Nhận diện tự động qua mã QR bàn"
                                                 : "Phiên QR bàn chưa có token xác thực. Vui lòng quét lại mã QR tại bàn."}
                                         </small>
+                                        <div className="mt-2">
+                                            <button
+                                                type="button"
+                                                className="btn btn-sm btn-outline-secondary"
+                                                onClick={() => clearTableContext()}
+                                            >
+                                                Đổi sang Mang đi
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             ) : (

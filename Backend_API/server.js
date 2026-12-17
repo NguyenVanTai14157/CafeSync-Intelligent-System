@@ -21,7 +21,8 @@ let chatContext = [];
 // 4. MIDDLEWARE
 const allowedOrigins = [
     'http://localhost:3000',
-    'http://localhost:3001',
+    'http://localhost:4100',
+    'http://localhost:4001',
     'http://localhost:5173',
     'http://localhost:5174',
     'http://localhost:8081',
@@ -80,6 +81,7 @@ app.get('/api/events', (req, res) => {
     req.on('close', () => { clearInterval(heartbeat); liveClients.delete(res); });
 });
 const { expireTables } = require('./src/services/tableOccupancy');
+const { reconcileExpiredReservations } = require('./src/controllers/orderController');
 let expiringTables = false;
 setInterval(async () => {
     if (expiringTables || require('mongoose').connection.readyState !== 1) return;
@@ -88,6 +90,20 @@ setInterval(async () => {
     catch { console.error('Không cập nhật được bàn hết hạn. Sẽ thử lại.'); }
     finally { expiringTables = false; }
 }, 30000).unref();
+
+let reconcilingInventory = false;
+setInterval(async () => {
+    if (reconcilingInventory || require('mongoose').connection.readyState !== 1) return;
+    reconcilingInventory = true;
+    try {
+        if (await reconcileExpiredReservations(app)) {
+            io.emit('data_changed', { resource: 'orders' });
+            notifyClients('orders');
+        }
+    }
+    catch { console.error('Không rà soát được giữ kho hết hạn. Sẽ thử lại.'); }
+    finally { reconcilingInventory = false; }
+}, 60000).unref();
 
 // Notify clients after successful writes without transmitting document contents.
 app.use('/api', (req, res, next) => {
@@ -100,7 +116,7 @@ app.use('/api', (req, res, next) => {
         if (successfulWrite || (cancellingOrder && res.statusCode < 400)) {
             if (paymentCheck && !req.paymentReleased) return;
             if (req.paymentReleased) notifyClients('payments');
-            if (['products', 'categories', 'toppings', 'tables', 'users', 'orders'].includes(resource)) {
+            if (['products', 'categories', 'toppings', 'tables', 'users', 'orders', 'ingredients'].includes(resource)) {
                 io.emit('data_changed', { resource });
                 notifyClients(tableStatusUpdate ? 'table-status' : resource);
             }
@@ -117,7 +133,7 @@ app.use("/api/products", require("./src/routes/productRoutes"));
 app.use("/api/toppings", require("./src/routes/toppingRoutes"));
 app.use("/api/categories", require("./src/routes/category.routes"));
 app.use("/api/users", require("./src/routes/userRoutes"));
-// app.use("/api/ingredients", require("./src/routes/ingredientRoutes"));
+app.use("/api/ingredients", require("./src/routes/ingredientRoutes"));
 app.use("/api/reports", require("./src/routes/reportRoutes"));
 app.use("/api/tables", require("./src/routes/tableRoutes"));
 app.use("/api/recommendations", require("./src/routes/recommendationRoutes"));
@@ -228,7 +244,7 @@ ${menuText}`;
 });
 
 // 9. KHỞI CHẠY SERVER
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5100;
 server.listen(PORT, () => {
     console.log(`
     ----------------------------------------------

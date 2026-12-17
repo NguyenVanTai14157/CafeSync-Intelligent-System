@@ -21,5 +21,5 @@ node --test Backend_API/tests/order-workflow.test.js
 npm.cmd --prefix frontend-admin run build
 ```
 
-Kiểm tra thủ công ở localhost:3000/orders: 5 tab, mặc định Đang phục vụ; đơn chưa thanh toán không có Bắt đầu làm. Chỉ thử chuyển trạng thái trên dữ liệu test trong môi trường riêng, không đổi đơn thật để kiểm thử. Dashboard cho quản lý/nhân viên có 3 biểu đồ minh họa. Không thay đổi dữ liệu Atlas hoặc tạo đơn trong quá trình kiểm thử tự động.
+Kiểm tra thủ công ở localhost:4100/orders: 5 tab, mặc định Đang phục vụ; đơn chưa thanh toán không có Bắt đầu làm. Chỉ thử chuyển trạng thái trên dữ liệu test trong môi trường riêng, không đổi đơn thật để kiểm thử. Dashboard cho quản lý/nhân viên có 3 biểu đồ minh họa. Không thay đổi dữ liệu Atlas hoặc tạo đơn trong quá trình kiểm thử tự động.
 

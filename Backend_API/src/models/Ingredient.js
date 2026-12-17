@@ -12,6 +12,8 @@ const ingredientSchema = new mongoose.Schema(
       required: true,
       default: 0,
     },
+    reserved: { type: Number, default: 0 },
+    archivedAt: Date,
     unit: {
       type: String,
       required: true,

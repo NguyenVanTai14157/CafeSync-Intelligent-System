@@ -1,6 +1,7 @@
 import axios from 'axios';
 import API_URL from '../config';
 import { withLocation } from './geoRetry';
+import { clearBrowseOnly } from './browseOnly';
 import { showConfirm } from './toast';
 
 export const MIN_TABLE = 1;
@@ -124,8 +125,11 @@ async function acceptScannedTable(params) {
     }
     localStorage.setItem('tableSessionToken', response.data.sessionToken);
     setTableContext(tableNumber, tableToken);
+    clearBrowseOnly();
     return { processed: true, status: 'CONTEXT_SAVED', tableNumber, message: 'Đã kết nối bàn ' + tableNumber };
   } catch (error) {
+    // Ở xa quán: bỏ bàn đã lưu từ trước để khách không còn nhãn "Đang gọi món tại Bàn".
+    if (error.response?.data?.code === 'TABLE_LOCATION_DENIED') clearTableContext();
     return { processed: true, status: 'INVALID_TABLE_NUMBER', message: error.response?.data?.message || 'Không xác minh được bàn. Vui lòng thử lại.' };
   }
 }

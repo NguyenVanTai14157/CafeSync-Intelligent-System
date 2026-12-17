@@ -1,4 +1,5 @@
 import Swal from 'sweetalert2';
+import { setBrowseOnly } from './browseOnly';
 
 // Xin vị trí của khách chỉ khi server yêu cầu (quán đã bật giới hạn theo vị trí), rồi gửi lại yêu cầu.
 const LOCATION_REQUIRED = 'TABLE_LOCATION_REQUIRED';
@@ -171,6 +172,10 @@ export async function withLocation(send) {
           confirmButtonText: 'Thử lại', confirmButtonColor: BROWN, allowOutsideClick: false,
         });
         geo = await requestPosition();
+      } else if (code === 'TABLE_LOCATION_DENIED') {
+        // Ở xa quán: chuyển sang chế độ chỉ xem thực đơn.
+        setBrowseOnly();
+        throw error;
       } else if (code === LOCATION_REQUIRED && !geo) {
         geo = await requestPosition();
       } else {

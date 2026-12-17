@@ -13,7 +13,7 @@ const ACCURACY_ALLOWANCE = 100;
 const MESSAGES = {
   TABLE_LOCATION_REQUIRED: 'Vui lòng cho phép truy cập vị trí để đặt món tại bàn.',
   TABLE_LOCATION_INACCURATE: 'Chưa xác định được vị trí chính xác. Hãy bật định vị (GPS) rồi thử lại.',
-  TABLE_LOCATION_DENIED: 'Bạn đang ở xa quán. Vui lòng đến quán và quét mã QR tại bàn để đặt món.'
+  TABLE_LOCATION_DENIED: 'Bạn đang ở xa quán. Vui lòng đặt món tại quầy.'
 };
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);

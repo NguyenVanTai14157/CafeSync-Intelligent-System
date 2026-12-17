@@ -6,6 +6,7 @@ import API_URL from '../config';
 import { sizeExtraPrice } from '../utils/cartPricing';
 import '../assets/css/detail.css';
 import { showToast } from '../utils/toast';
+import { blockIfBrowseOnly } from '../utils/browseOnly';
 import PriceDisplay from '../components/PriceDisplay';
 import QuantityStepper from '../components/QuantityStepper';
 
@@ -127,6 +128,7 @@ const Detail = () => {
     };
 
     const handleAddToCart = () => {
+        if (blockIfBrowseOnly()) return;
         const newItem = {
             _id: product._id,
             name: product.name,

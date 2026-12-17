@@ -4,6 +4,7 @@ import axios from 'axios';
 import { useNavigate, useLocation } from 'react-router-dom';
 import API_URL from '../config';
 import { addQuickItem } from '../utils/cartPricing';
+import { blockIfBrowseOnly, useBrowseOnly, BROWSE_ONLY_MESSAGE } from '../utils/browseOnly';
 import '../assets/css/style.css';
 import SlotRecommendationSection from '../components/SlotRecommendationSection';
 import BottomNav from '../components/BottomNav';
@@ -35,6 +36,7 @@ const Home = () => {
   const [isPersonalized, setIsPersonalized] = useState(false);
   const [loading, setLoading] = useState(false);
   const [recs, setRecs] = useState({ favorites: [], newFlavors: [] });
+  const browseOnly = useBrowseOnly();
   const [tableNumber, setTableNumber] = useState(() => {
     const ctx = getTableContext();
     return ctx.hasValidContext ? ctx.tableNumber : null;
@@ -163,6 +165,7 @@ const Home = () => {
     if (e && typeof e.stopPropagation === 'function') {
       e.stopPropagation();
     }
+    if (blockIfBrowseOnly()) return;
     if (!product || !product._id) return;
 
     const cart = addQuickItem(JSON.parse(localStorage.getItem('cart')) || [], product);
@@ -183,6 +186,11 @@ const Home = () => {
           <p className="cafe-greeting-text">
             {userName ? `Chào ${getShortName()}, bạn muốn uống gì hôm nay?` : 'Xin chào, bạn muốn uống gì hôm nay?'}
           </p>
+          {browseOnly && (
+            <div className="cafe-table-chip">
+              <span>Chỉ xem thực đơn. {BROWSE_ONLY_MESSAGE}</span>
+            </div>
+          )}
           {tableNumber && (
             <div className="cafe-table-chip">
               <i className="bi bi-geo-alt-fill text-muted"></i>

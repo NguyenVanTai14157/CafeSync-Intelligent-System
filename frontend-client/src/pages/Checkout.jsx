@@ -4,6 +4,7 @@ import axios from 'axios';
 import Swal from 'sweetalert2';
 import API_URL from '../config';
 import { withLocation } from '../utils/geoRetry';
+import { blockIfBrowseOnly } from '../utils/browseOnly';
 import '../assets/css/style.css';
 import PageHeader from '../components/PageHeader';
 import PriceDisplay from '../components/PriceDisplay';
@@ -41,6 +42,7 @@ const Checkout = () => {
 
     const handlePlaceOrder = async (e) => {
         e.preventDefault();
+        if (blockIfBrowseOnly()) return;
 
         const currentContext = getTableContext();
         if (currentContext.isTableOrder && !currentContext.hasValidContext) {
@@ -115,6 +117,8 @@ const Checkout = () => {
             }
         } catch (error) {
             setIsSubmitting(false);
+            // Ở xa quán: bỏ bàn đã lưu, từ giờ chỉ xem thực đơn.
+            if (error.response?.data?.code === 'TABLE_LOCATION_DENIED') clearTableContext();
             const errorMsg = error.response?.data?.message;
             Swal.fire({
                 icon: 'error',

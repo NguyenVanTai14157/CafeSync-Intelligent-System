@@ -4,6 +4,7 @@ import { useDataRevision } from '../utils/liveData';
 import React, { useState, useEffect } from 'react';
 import '../assets/css/style.css';
 import { showToast, showConfirm } from '../utils/toast';
+import { blockIfBrowseOnly } from '../utils/browseOnly';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import ProductCard from '../components/ProductCard';
@@ -66,6 +67,7 @@ const Favorites = () => {
         if (e && typeof e.stopPropagation === 'function') {
             e.stopPropagation();
         }
+        if (blockIfBrowseOnly()) return;
         if (!product || !product._id) return;
 
         const cart = addQuickItem(JSON.parse(localStorage.getItem('cart')) || [], product);

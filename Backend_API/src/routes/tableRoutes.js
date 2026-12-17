@@ -17,6 +17,7 @@ router.use(requireStaff);
 
 // Vị trí quán (xem: nhân viên; thay đổi: quản trị viên và quản lý)
 router.get('/location', tableController.getTableLocation);
+router.get('/location/logs', tableController.getTableLocationLogs);
 router.put('/location', canConfigure, tableController.updateTableLocation);
 
 // Lấy danh sách tất cả bàn

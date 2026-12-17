@@ -7,6 +7,7 @@ const jwt = require('jsonwebtoken');
 const backupPath = require.resolve('../src/services/backupDocument');
 require.cache[backupPath] = { id: backupPath, filename: backupPath, loaded: true, exports: async () => {} };
 const Setting = require('../src/models/Setting');
+const TableLocationLog = require('../src/models/TableLocationLog');
 const geofence = require('../src/services/tableGeofence');
 
 // Giả lập đã kết nối database để service đọc cấu hình (đã mock Setting).
@@ -46,6 +47,9 @@ test('table QR access is limited to the café location once an admin saves it', 
     return result;
   });
   t.mock.method(Setting, 'updateOne', async (_filter, update) => { stored = { key: 'tableLocation', ...update.$set }; return {}; });
+  const logs = [];
+  t.mock.method(TableLocationLog, 'create', async doc => { logs.push({ _id: logs.length + 1, createdAt: new Date(), ...doc }); return doc; });
+  t.mock.method(TableLocationLog, 'find', () => ({ sort: () => ({ limit: () => ({ lean: async () => [...logs].reverse() }) }) }));
 
   const app = express();
   app.use(express.json());
@@ -105,6 +109,29 @@ test('table QR access is limited to the café location once an admin saves it', 
     assert.equal((await scan(at(400, 250))).status, 403); // allowance is capped at 100 m
   });
 
+  await t.test('every position check is logged with distance and result, never the coordinates', async () => {
+    reset();
+    await call('PUT', '/location', { token: admin, body: { ...cafe, radius: 100, enabled: true } });
+    logs.length = 0;
+    await scan(); // chưa kèm vị trí: không ghi
+    await scan(at(30, 10)); // đạt
+    await scan(at(5000, 10)); // bị chặn: xa quán
+    await scan(at(10, 2000)); // sai số quá lớn
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(logs.length, 3);
+    assert.deepEqual(logs.map(l => [l.allowed, l.code]), [[true, null], [false, 'TABLE_LOCATION_DENIED'], [false, 'TABLE_LOCATION_INACCURATE']]);
+    assert.ok(Math.abs(logs[0].distance - 30) <= 1 && logs[0].action === 'scan' && logs[0].tableNumber === 3 && logs[0].radius === 100);
+    assert.ok(Math.abs(logs[1].distance - 5000) <= 10);
+    for (const entry of logs) assert.ok(!('lat' in entry) && !('lng' in entry) && !('geo' in entry), 'không được lưu tọa độ khách');
+    assert.equal((await call('GET', '/location/logs')).status, 401);
+    const shown = await call('GET', '/location/logs', { token: staff });
+    assert.equal(shown.status, 200);
+    assert.equal(shown.json.length, 3);
+    assert.deepEqual(shown.json[0].code, 'TABLE_LOCATION_INACCURATE');
+    assert.ok(!('lat' in shown.json[0]) && 'distance' in shown.json[0]);
+    await call('PUT', '/location', { token: admin, body: { radius: 150 } }); // trả về cấu hình như các ca sau mong đợi
+  });
+
   await t.test('turning off keeps the saved coordinates, and turning on reuses them', async () => {
     const off = await call('PUT', '/location', { token: admin, body: { enabled: false } });
     assert.deepEqual([off.json.enabled, off.json.lat, off.json.lng, off.json.radius], [false, cafe.lat, cafe.lng, 150]);
@@ -137,6 +164,8 @@ test('table orders need a nearby position once the café location is saved', asy
     result.lean = () => result;
     return result;
   });
+  const orderLogs = [];
+  t.mock.method(TableLocationLog, 'create', async doc => { orderLogs.push(doc); return doc; });
   geofence.resetCache();
   const token = createTableQrToken(5);
   const call = geo => new Promise(resolve => {
@@ -153,4 +182,6 @@ test('table orders need a nearby position once the café location is saved', asy
   assert.equal(missing.data.code, 'TABLE_LOCATION_REQUIRED');
   assert.equal((await call(at(5000, 10))).data.code, 'TABLE_LOCATION_DENIED');
   assert.notEqual((await call(at(30, 10))).status, 403);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(orderLogs.map(l => [l.action, l.allowed, l.tableNumber]), [['order', false, 5], ['order', true, 5]]);
 });

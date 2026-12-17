@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Setting = require('../models/Setting');
+const TableLocationLog = require('../models/TableLocationLog');
 
 const SETTING_KEY = 'tableLocation';
 const MIN_RADIUS = 20;
@@ -52,19 +53,38 @@ async function getConfig() {
 
 function resetCache() {}
 
+// Ghi lịch sử không làm chậm hay làm hỏng việc quét: lỗi ghi bị bỏ qua.
+function recordAttempt(req, action, config, result) {
+  if (mongoose.connection.readyState !== 1) return;
+  const table = Number(req.body?.tableNumber);
+  TableLocationLog.create({
+    tableNumber: Number.isFinite(table) ? table : null,
+    action, allowed: result.ok, code: result.ok ? null : result.code,
+    distance: result.distance ?? null, accuracy: result.accuracy ?? null, radius: config.radius
+  }).catch(() => {});
+}
+
 // Chưa lưu vị trí quán nghĩa là chưa bật giới hạn: khách ở đâu cũng quét được như trước.
-async function checkTableLocation(req) {
+// action: 'scan' (quét QR) hoặc 'order' (đặt món) để phân biệt trong lịch sử.
+async function checkTableLocation(req, action = 'scan') {
   const config = await getConfig();
   if (!config) return { ok: true, enabled: false };
   const geo = req.body?.geo;
+  // Lần gửi đầu chưa kèm vị trí chỉ để báo cho khách biết cần cho phép vị trí, không ghi vào lịch sử.
   if (!validPoint(geo)) return { ok: false, code: 'TABLE_LOCATION_REQUIRED', message: MESSAGES.TABLE_LOCATION_REQUIRED };
-  const accuracy = finite(geo.accuracy) && geo.accuracy >= 0 ? geo.accuracy : 0;
-  if (accuracy > MAX_ACCURACY) return { ok: false, code: 'TABLE_LOCATION_INACCURATE', message: MESSAGES.TABLE_LOCATION_INACCURATE };
-  const distance = distanceMeters(config, geo);
-  if (distance - Math.min(accuracy, ACCURACY_ALLOWANCE) > config.radius) {
-    return { ok: false, code: 'TABLE_LOCATION_DENIED', message: MESSAGES.TABLE_LOCATION_DENIED };
+  const accuracy = finite(geo.accuracy) && geo.accuracy >= 0 ? Math.round(geo.accuracy) : 0;
+  const distance = Math.round(distanceMeters(config, geo));
+  let result;
+  if (accuracy > MAX_ACCURACY) {
+    result = { ok: false, code: 'TABLE_LOCATION_INACCURATE', message: MESSAGES.TABLE_LOCATION_INACCURATE };
+  } else if (distance - Math.min(accuracy, ACCURACY_ALLOWANCE) > config.radius) {
+    result = { ok: false, code: 'TABLE_LOCATION_DENIED', message: MESSAGES.TABLE_LOCATION_DENIED };
+  } else {
+    result = { ok: true, enabled: true };
   }
-  return { ok: true, enabled: true, distance: Math.round(distance) };
+  result = { ...result, distance, accuracy };
+  recordAttempt(req, action, config, result);
+  return result;
 }
 
 module.exports = {

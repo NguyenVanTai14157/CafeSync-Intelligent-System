@@ -6,7 +6,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import API_URL from '../config';
 import TableLocationSettings from '../components/TableLocationSettings';
 import { io } from "socket.io-client";
-import { App, Modal, Form, InputNumber, Button, Space } from "antd";
+import { App, Modal, Form, InputNumber, Button, Space, Tabs } from "antd";
 import { 
   PlusOutlined,
   PrinterOutlined,
@@ -100,6 +100,7 @@ const TableManagementPage = () => {
   });
   const [savingTables, setSavingTables] = useState({});
   const [printing, setPrinting] = useState(false);
+  const [view, setView] = useState('tables'); // 'tables' | 'location'
   const [filter, setFilter] = useState('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [form] = Form.useForm();
@@ -179,7 +180,8 @@ const TableManagementPage = () => {
   }, []);
 
   const handlePrint = () => {
-    flushSync(() => setPrinting(true));
+    // Phải đang ở tab Sơ đồ bàn thì mới in được lưới mã QR.
+    flushSync(() => { setView('tables'); setPrinting(true); });
     const grid = document.getElementById('qr-print-root');
     if (!grid) { setPrinting(false); return; }
 
@@ -457,8 +459,21 @@ const TableManagementPage = () => {
         </Form>
       </Modal>
 
-      <TableLocationSettings />
+      <Tabs
+        className="no-print"
+        activeKey={view}
+        onChange={setView}
+        items={[
+          { key: 'tables', label: 'Sơ đồ bàn' },
+          { key: 'location', label: 'Giới hạn vị trí' },
+        ]}
+        style={{ marginBottom: 16 }}
+      />
 
+      {view === 'location' && <TableLocationSettings />}
+
+      {/* Giữ nguyên sơ đồ bàn trong trang (chỉ ẩn) để việc in mã QR luôn có dữ liệu. */}
+      <div style={{ display: view === 'tables' ? 'block' : 'none' }}>
       {/* ── Stat Row ── */}
       <div className="no-print" style={{ display: 'flex', gap: 16, marginBottom: 32, flexWrap: 'wrap' }}>
         {[
@@ -597,6 +612,7 @@ const TableManagementPage = () => {
           <button onClick={() => setFilter('all')} style={{ color: '#1677ff', border: 'none', background: 'none', cursor: 'pointer', fontWeight: 700, marginTop: 8 }}>Xem tất cả bàn</button>
         </div>
       )}
+      </div>
     </div>
   );
 };

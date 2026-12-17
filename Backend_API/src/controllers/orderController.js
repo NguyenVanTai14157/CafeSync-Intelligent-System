@@ -84,7 +84,7 @@ const createOrder = async (req, res) => {
         }
 
         // Đơn tại bàn chỉ nhận khi khách đang ở gần quán (khi quản trị viên đã lưu vị trí quán).
-        const location = await tableGeofence.checkTableLocation(req);
+        const location = await tableGeofence.checkTableLocation(req, 'order');
         if (!location.ok) return res.status(403).json({ message: location.message, code: location.code });
 
         validatedTableNumber = normalizedTable;

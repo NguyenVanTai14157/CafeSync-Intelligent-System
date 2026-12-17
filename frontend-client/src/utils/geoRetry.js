@@ -109,7 +109,7 @@ function deviceLocationSteps() {
 }
 
 const AUTO_NOTE = 'Bật xong, trang sẽ tự tiếp tục, bạn không cần bấm gì thêm.';
-const REASON = 'Quán cần biết bạn đang ở quán để nhận đơn tại bàn. Vị trí chỉ dùng để kiểm tra khoảng cách, không được lưu lại.';
+const REASON = 'Quán cần biết bạn đang ở quán để nhận đơn tại bàn. Quán chỉ ghi lại khoảng cách từ bạn đến quán, không lưu tọa độ của bạn.';
 
 // Lấy vị trí của khách: tự hiện hộp xin quyền của trình duyệt, nếu bị chặn hoặc điện thoại chưa bật định vị thì
 // hướng dẫn cách bật và tự tiếp tục ngay khi khách bật xong.

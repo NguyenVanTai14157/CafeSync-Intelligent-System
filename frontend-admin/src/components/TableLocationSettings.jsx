@@ -1,9 +1,28 @@
-import { App, Button, InputNumber, Popconfirm, Space, Tag, Typography } from "antd";
+import { App, Button, InputNumber, Popconfirm, Space, Table, Tag, Typography } from "antd";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import axiosClient from "../services/axiosClient";
 
 const queryKey = ["table-location"];
+const logsKey = ["table-location-logs"];
+
+const ACTION_LABEL = { scan: "Quét QR", order: "Đặt món" };
+const REASON_LABEL = {
+  TABLE_LOCATION_DENIED: "Ở xa quán",
+  TABLE_LOCATION_INACCURATE: "Sai số GPS quá lớn",
+};
+
+const logColumns = [
+  { title: "Thời gian", dataIndex: "createdAt", width: 170, render: value => new Date(value).toLocaleString("vi-VN") },
+  { title: "Bàn", dataIndex: "tableNumber", width: 70, render: value => value ?? "-" },
+  { title: "Hành động", dataIndex: "action", width: 110, render: value => ACTION_LABEL[value] || value },
+  { title: "Khoảng cách tới quán", dataIndex: "distance", width: 170, render: value => (value == null ? "-" : `${value} m`) },
+  { title: "Sai số GPS", dataIndex: "accuracy", width: 110, render: value => (value == null ? "-" : `${value} m`) },
+  {
+    title: "Kết quả", dataIndex: "allowed",
+    render: (allowed, row) => (allowed ? <Tag color="green">Cho vào</Tag> : <Tag color="red">Bị chặn: {REASON_LABEL[row.code] || "không hợp lệ"}</Tag>),
+  },
+];
 
 function canEdit() {
   try {
@@ -24,6 +43,12 @@ export default function TableLocationSettings() {
   const { data, isError, refetch, isFetching } = useQuery({
     queryKey,
     queryFn: async () => (await axiosClient.get("/tables/location")).data,
+  });
+
+  const logsQuery = useQuery({
+    queryKey: logsKey,
+    queryFn: async () => (await axiosClient.get("/tables/location/logs?limit=50")).data,
+    refetchInterval: 30000,
   });
 
   const value = key => draft[key] ?? data?.[key] ?? null;
@@ -113,6 +138,19 @@ export default function TableLocationSettings() {
               <Typography.Text type="secondary">Chỉ quản trị viên hoặc quản lý được thay đổi cấu hình này.</Typography.Text>
             </Space>
           )}
+
+          <Space style={{ width: "100%", justifyContent: "space-between", margin: "20px 0 8px" }}>
+            <Typography.Title level={5} style={{ margin: 0 }}>Lịch sử quét gần đây</Typography.Title>
+            <Button size="small" loading={logsQuery.isFetching} onClick={() => logsQuery.refetch()}>Làm mới</Button>
+          </Space>
+          <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+            Chỉ ghi khi giới hạn đang bật. Hệ thống lưu khoảng cách và kết quả, không lưu tọa độ của khách; tự xóa sau 30 ngày.
+          </Typography.Paragraph>
+          <Table
+            size="small" rowKey="id" columns={logColumns} dataSource={logsQuery.data || []}
+            loading={logsQuery.isLoading} pagination={{ pageSize: 8, hideOnSinglePage: true }} scroll={{ x: 640 }}
+            locale={{ emptyText: logsQuery.isError ? "Không tải được lịch sử quét." : "Chưa có lượt quét nào." }}
+          />
         </>
       )}
     </section>

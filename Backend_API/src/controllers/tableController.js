@@ -6,6 +6,7 @@ const { scanWithSession, createSessionToken } = require('../services/tableSessio
 const Setting = require('../models/Setting');
 const backupDocument = require('../services/backupDocument');
 const tableGeofence = require('../services/tableGeofence');
+const TableLocationLog = require('../models/TableLocationLog');
 
 exports.createCustomerSession = (req, res) => {
   try { res.json({ sessionToken: createSessionToken() }); }
@@ -152,6 +153,16 @@ async function locationState() {
 exports.getTableLocation = async (_req, res) => {
   try { res.json(await locationState()); }
   catch { res.status(500).json({ message: 'Không tải được vị trí của quán.' }); }
+};
+
+exports.getTableLocationLogs = async (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
+  try {
+    const logs = await TableLocationLog.find({}).sort({ createdAt: -1 }).limit(limit).lean();
+    res.json(logs.map(({ _id, tableNumber, action, allowed, code, distance, accuracy, radius, createdAt }) => (
+      { id: String(_id), tableNumber, action, allowed, code, distance, accuracy, radius, createdAt }
+    )));
+  } catch { res.status(500).json({ message: 'Không tải được lịch sử quét.' }); }
 };
 
 // Trường nào không gửi lên thì giữ giá trị đã lưu, nên có thể chỉ bật/tắt hoặc chỉ đổi tọa độ.

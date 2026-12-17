@@ -1,4 +1,4 @@
-import { App, Button, InputNumber, Space, Tag, Typography } from "antd";
+import { App, Button, InputNumber, Popconfirm, Space, Tag, Typography } from "antd";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import axiosClient from "../services/axiosClient";
@@ -52,6 +52,9 @@ export default function TableLocationSettings() {
   }
 
   // Lưu tọa độ cũng là bật giới hạn.
+  // Tắt giới hạn nhưng vẫn giữ tọa độ đã lưu; bấm Lưu để bật lại.
+  const turnOff = () => save({ enabled: false }, "Đã tắt giới hạn vị trí");
+
   // Không dùng min/max của ô nhập vì antd sẽ âm thầm sửa số sai thành số hợp lệ rồi cho lưu; kiểm tra rõ ràng ở đây.
   function saveValues() {
     if (!(lat >= -90 && lat <= 90)) return message.error("Vĩ độ phải nằm trong khoảng từ -90 đến 90.");
@@ -97,6 +100,11 @@ export default function TableLocationSettings() {
               <Button type="primary" loading={saving} disabled={(data.enabled && !dirty) || lat === null || lng === null || !radius} onClick={saveValues}>
                 Lưu
               </Button>
+              {data.enabled && (
+                <Popconfirm title="Tắt giới hạn? Khách ở bất kỳ đâu cũng quét được mã QR bàn." okText="Tắt" cancelText="Hủy" onConfirm={turnOff}>
+                  <Button disabled={saving}>Tắt giới hạn</Button>
+                </Popconfirm>
+              )}
               {dirty && <Typography.Text type="secondary">Có thay đổi chưa lưu.</Typography.Text>}
             </Space>
           ) : (

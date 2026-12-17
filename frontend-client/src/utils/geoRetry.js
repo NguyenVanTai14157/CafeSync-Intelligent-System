@@ -62,9 +62,57 @@ async function askDialog(title, html, confirmButtonText) {
   return result.isConfirmed;
 }
 
+// Web không tự bật được công tắc Vị trí của điện thoại. Hộp hướng dẫn này tự dò vị trí mỗi 2 giây và ngay khi khách
+// quay lại từ cài đặt; bật xong là hộp tự đóng và đặt bàn tiếp, khách không cần bấm Thử lại.
+// Trả về { position } khi đã lấy được vị trí, hoặc { retry } khi khách bấm nút / bấm Để sau.
+async function waitForPosition(title, html, confirmButtonText) {
+  let found = null;
+  let busy = false;
+  let timer = null;
+  const attempt = async () => {
+    if (busy || found) return;
+    busy = true;
+    try {
+      found = await readPosition({ enableHighAccuracy: false, timeout: 4000, maximumAge: 0 });
+      Swal.close();
+    } catch {
+      // Chưa bật xong: dò lại ở lần sau.
+    } finally {
+      busy = false;
+    }
+  };
+  const onVisible = () => { if (!document.hidden) attempt(); };
+  const result = await Swal.fire({
+    icon: 'info', title, html, confirmButtonText, confirmButtonColor: BROWN,
+    showCancelButton: true, cancelButtonText: 'Để sau', allowOutsideClick: false,
+    didOpen: () => {
+      timer = setInterval(attempt, 2000);
+      document.addEventListener('visibilitychange', onVisible);
+    },
+    willClose: () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    },
+  });
+  return found ? { position: found } : { retry: result.isConfirmed };
+}
+
+function deviceLocationSteps() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    return 'Mở Cài đặt, chọn Quyền riêng tư và bảo mật, chọn Dịch vụ định vị và bật lên.';
+  }
+  if (/Android/i.test(ua)) {
+    return 'Vuốt từ trên màn hình xuống và bấm biểu tượng Vị trí để bật (Samsung: biểu tượng Vị trí trong bảng cài đặt nhanh).';
+  }
+  return 'Hãy bật dịch vụ định vị của thiết bị.';
+}
+
+const AUTO_NOTE = 'Bật xong, trang sẽ tự tiếp tục, bạn không cần bấm gì thêm.';
 const REASON = 'Quán cần biết bạn đang ở quán để nhận đơn tại bàn. Vị trí chỉ dùng để kiểm tra khoảng cách, không được lưu lại.';
 
-// Lấy vị trí của khách: tự hiện hộp xin quyền của trình duyệt, nếu bị chặn thì hướng dẫn cách bật và cho thử lại ngay.
+// Lấy vị trí của khách: tự hiện hộp xin quyền của trình duyệt, nếu bị chặn hoặc điện thoại chưa bật định vị thì
+// hướng dẫn cách bật và tự tiếp tục ngay khi khách bật xong.
 export async function requestPosition() {
   const stop = locationError('Cần cho phép vị trí để đặt món tại bàn. Bạn hãy quét lại mã QR và chọn Cho phép.');
   let attempts = 0;
@@ -75,26 +123,29 @@ export async function requestPosition() {
     if (state === 'prompt' && attempts === 1) {
       if (!await askDialog('Cho phép truy cập vị trí', REASON + ' Hãy chọn Cho phép ở hộp thoại tiếp theo.', 'Tiếp tục')) throw stop;
     } else if (state === 'denied') {
-      const ok = await askDialog('Vị trí đang bị chặn', `${REASON}<br><br>${deniedSteps()}<br><br>Sau khi bật, bấm Thử lại.`, 'Thử lại');
-      if (!ok) throw stop;
+      const outcome = await waitForPosition('Vị trí đang bị chặn', `${REASON}<br><br>${deniedSteps()}<br><br>${AUTO_NOTE}`, 'Thử lại');
+      if (outcome.position) return outcome.position;
+      if (!outcome.retry) throw stop;
     }
     try {
       return await getBrowserPosition();
     } catch (error) {
-      let title; let text; let button = 'Thử lại';
+      let title; let text;
       if (error.code === 0) {
         throw locationError('Trình duyệt này không hỗ trợ định vị. Vui lòng dùng Chrome hoặc Safari để đặt món tại bàn.');
       } else if (error.code === 1) {
         title = 'Chưa có quyền vị trí';
-        text = `${deniedSteps()}<br><br>Sau khi bật, bấm Thử lại.`;
+        text = `${deniedSteps()}<br><br>${AUTO_NOTE}`;
       } else if (error.code === 3) {
         title = 'Chưa xác định được vị trí';
-        text = 'Hãy bật Vị trí (GPS) trên điện thoại, đứng gần cửa sổ hoặc ra chỗ thoáng rồi bấm Thử lại.';
+        text = `Hãy bật Vị trí (GPS), đứng gần cửa sổ hoặc ra chỗ thoáng.<br><br>${AUTO_NOTE}`;
       } else {
         title = 'Điện thoại chưa bật định vị';
-        text = 'Hãy bật Vị trí (GPS) trong cài đặt nhanh của điện thoại rồi bấm Thử lại.';
+        text = `${deviceLocationSteps()}<br><br>${AUTO_NOTE}`;
       }
-      if (!await askDialog(title, text, button)) throw stop;
+      const outcome = await waitForPosition(title, text, 'Thử lại');
+      if (outcome.position) return outcome.position;
+      if (!outcome.retry) throw stop;
     }
   }
 }
